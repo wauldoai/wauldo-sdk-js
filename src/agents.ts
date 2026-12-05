@@ -19,7 +19,9 @@
  * ```
  */
 
-import { ServerError, TaskTimeoutError } from "./errors.js";
+import { HttpError, TaskTimeoutError, httpErrorFromResponse } from "./errors.js";
+export { HttpError, RateLimitError } from "./errors.js";
+import { addLegacyTenantHeader } from "./auth.js";
 import type { RaceResult, TaskVerification } from "./task_verification.js";
 
 export { supportScore } from "./task_verification.js";
@@ -34,7 +36,7 @@ export const MAX_RESPONSE_SIZE = 10 * 1024 * 1024; // 10 MB
 export interface AgentsClientConfig {
   baseUrl: string;
   apiKey?: string;
-  /** Tenant identifier forwarded via x-rapidapi-user header. */
+  /** Legacy tenant override; ignored for account-bound wld_live_ client keys. */
   tenant?: string;
   /** Per-request timeout in ms. Default 120_000. */
   timeoutMs?: number;
@@ -566,26 +568,6 @@ export async function _boundedRead(
   return merged;
 }
 
-/**
- * An HTTP error status (4xx/5xx) from the agents, tasks, memory or workflows
- * API. A `ServerError` (so a `WauldoError`) whose `code` is the HTTP status;
- * `status`, `statusText` and `body` (the response body, the server's JSON
- * error usually) as before. A failed task is not an `HttpError`: read
- * `taskErrorInfo(task)`.
- */
-export class HttpError extends ServerError {
-  constructor(public status: number, public statusText: string, public body: string) {
-    super(`HTTP ${status} ${statusText}: ${body}`, status, body);
-    this.name = "HttpError";
-    Object.setPrototypeOf(this, HttpError.prototype);
-  }
-
-  /** `HttpError: HTTP 401 Unauthorized: ...`, as before it was a `WauldoError`. */
-  override toString(): string {
-    return `${this.name}: ${this.message}`;
-  }
-}
-
 // ─── Client ──────────────────────────────────────────────────────────
 
 export class AgentsClient {
@@ -606,8 +588,14 @@ export class AgentsClient {
   private headers(extra?: Record<string, string>): Record<string, string> {
     const h: Record<string, string> = { "Content-Type": "application/json" };
     if (this.config.apiKey) h["Authorization"] = `Bearer ${this.config.apiKey}`;
-    if (this.config.tenant) h["x-rapidapi-user"] = this.config.tenant;
-    return { ...h, ...(extra ?? {}) };
+    addLegacyTenantHeader(h, this.config.apiKey, this.config.tenant);
+    const merged = { ...h, ...(extra ?? {}) };
+    if (this.config.apiKey?.startsWith("wld_live_")) {
+      for (const name of Object.keys(merged)) {
+        if (name.toLowerCase() === "x-rapidapi-user") delete merged[name];
+      }
+    }
+    return merged;
   }
 
   private async request<T>(
@@ -651,7 +639,7 @@ export class AgentsClient {
             await sleep(retryDelayMs(attempt, backoffMs, resp.headers.get("Retry-After")));
             continue;
           }
-          throw new HttpError(resp.status, resp.statusText, text);
+          throw httpErrorFromResponse(resp, text);
         }
         return text ? (JSON.parse(text) as T) : null;
       } finally {
@@ -1093,7 +1081,7 @@ export class AgentsClient {
       // task that does not exist answers 404 too; the poll then rejects.
       if (resp && !resp.ok && resp.status !== 404) {
         const text = await resp.text().catch(() => "");
-        throw new HttpError(resp.status, resp.statusText, text);
+        throw httpErrorFromResponse(resp, text);
       }
       if (resp?.ok && resp.body) {
         for await (const event of readSse(resp.body, abort)) {

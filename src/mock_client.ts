@@ -12,6 +12,7 @@ import type {
   GuardResponse,
   ModelInfo,
   ModelList,
+  UsageResponse,
   OrchestratorResponse,
   RagQueryResponse,
   RagUploadResponse,
@@ -94,6 +95,23 @@ export class MockHttpClient {
   async listModels(): Promise<ModelList> {
     this.record('listModels');
     return this.modelList;
+  }
+
+  /** A mocked usage report: a Pro account that has sent no request. */
+  async getUsage(): Promise<UsageResponse> {
+    this.record('getUsage');
+    return {
+      plan: 'pro',
+      period_start: '2026-01-01T00:00:00Z',
+      period_end: '2026-02-01T00:00:00Z',
+      used: 0,
+      limit: 10_000,
+      remaining: 10_000,
+      daily_used: 0,
+      daily_limit: null,
+      daily_remaining: null,
+      daily_reset_at: '2026-01-02T00:00:00Z',
+    };
   }
 
   async chat(request: ChatRequest, _options?: RequestOptions): Promise<ChatResponse> {

@@ -12,6 +12,7 @@
  *
  * - `invalid_preset`: the agent names a workflow preset that does not exist. Fix the agent.
  * - `invalid_agent_config`: the agent's inline workflow could not be loaded. Fix the agent.
+ * - `input_too_large`: the request is too large for the model. Shorten the prompt or use fewer or smaller documents.
  * - `rate_limited`: the model service is saturated. Retry in a few minutes.
  * - `timeout`: the run did not finish within its time limit. Retry, or simplify the request.
  * - `model_unavailable`: the model service is temporarily unavailable. Retry later.
@@ -20,6 +21,7 @@
 export type TaskErrorCode =
   | "invalid_preset"
   | "invalid_agent_config"
+  | "input_too_large"
   | "rate_limited"
   | "timeout"
   | "model_unavailable"
@@ -29,6 +31,7 @@ export type TaskErrorCode =
 export const TASK_ERROR_CODES: ReadonlySet<string> = new Set<TaskErrorCode>([
   "invalid_preset",
   "invalid_agent_config",
+  "input_too_large",
   "rate_limited",
   "timeout",
   "model_unavailable",

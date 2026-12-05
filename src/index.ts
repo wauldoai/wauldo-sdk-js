@@ -65,6 +65,7 @@ export type {
   ChatChoice,
   ModelInfo,
   ModelList,
+  UsageResponse,
   EmbeddingData,
   EmbeddingUsage,
   EmbeddingResponse,
@@ -96,6 +97,7 @@ export type {
 export {
   AgentsClient,
   HttpError,
+  RateLimitError,
   isSettledStatus,
   isTerminalStatus,
   isTerminalTransition,
@@ -174,7 +176,7 @@ export type {
   WorkflowExecution,
 } from './workflows.js';
 
-// Funnel #1 — Audit history (read + export + RTBF)
+// Audit history (read + export + right to be forgotten)
 export { HistoryClient } from './history.js';
 export type {
   HistoryClientConfig,

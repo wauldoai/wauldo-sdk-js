@@ -1,325 +1,404 @@
+<p align="center"><img src="https://wauldo.com/img/logo-wauldo.png" alt="Wauldo" width="88"></p>
+
 <h1 align="center">Wauldo TypeScript SDK</h1>
 
+<h3 align="center">Verified AI agents and fact-checking for TypeScript — answers checked against their sources</h3>
+
 <p align="center">
-  <strong>Verified AI answers from your documents — with the sources to prove it.</strong>
+  <strong>An answer alone does not tell you whether its sources back it.</strong><br>
+  <strong>Wauldo checks, then returns a verdict and a support score from 0 to 1.</strong>
+</p>
+
+<p align="center">Check any text against its source, or run an agent and read its answer together with its verification.</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/wauldo"><img src="https://img.shields.io/npm/v/wauldo?style=for-the-badge&logo=npm&logoColor=white&color=3178c6" alt="npm"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/node/v/wauldo?style=for-the-badge&logo=node.js&logoColor=white&color=22c55e" alt="Node >= 18"></a>
+  <a href="https://github.com/wauldoai/wauldo-sdk-js/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/wauldo?style=for-the-badge&color=22c55e" alt="License: MIT"></a>
 </p>
 
 <p align="center">
-  Most RAG APIs guess. Wauldo verifies.
+  <a href="https://wauldo.com/docs">Docs</a> ·
+  <a href="https://wauldo.com/leaderboard">Benchmarks</a> ·
+  <a href="https://wauldo.com/pricing">Pricing</a> ·
+  <a href="https://rapidapi.com/binnewzzin/api/smart-rag-api">Legacy RapidAPI key</a>
 </p>
 
-<p align="center">
-  Sources on every answer &nbsp;|&nbsp; claim-by-claim fact-check &nbsp;|&nbsp; <a href="https://wauldo.com/benchmarks">public weekly benchmarks</a>
-</p>
-
-<p align="center">
-  <a href="https://npmjs.com/package/wauldo"><img src="https://img.shields.io/npm/v/wauldo.svg" alt="npm" /></a>&nbsp;
-  <a href="https://npmjs.com/package/wauldo"><img src="https://img.shields.io/npm/dm/wauldo.svg" alt="Downloads" /></a>&nbsp;
-  <img src="https://img.shields.io/badge/TypeScript-5.0+-blue.svg" alt="TypeScript" />&nbsp;
-  <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT" />
-</p>
-
-<p align="center">
-  <a href="https://wauldo.com/demo">Demo</a> &bull;
-  <a href="https://wauldo.com/docs">Docs</a> &bull;
-  <a href="https://rapidapi.com/binnewzzin/api/smart-rag-api">Free API Key</a> &bull;
-  <a href="https://wauldo.com/benchmarks">Benchmarks</a>
-</p>
+<p align="center"><sub>Node 18+ · types included · zero runtime dependencies · MIT</sub></p>
 
 ---
 
-## Quickstart (30 seconds)
+## What this is
+
+Wauldo is an API for AI agents with verification built in: each agent's answer is checked against your documents and comes back with a verdict and a support score from 0 to 1. This package is its official TypeScript client — agents, fact-checking, answers from your documents and OpenAI-compatible chat.
+
+## Quickstart
 
 ```bash
 npm install wauldo
 ```
+
+Create a direct API key in [Wauldo Studio](https://wauldo.com/studio/keys). Keep it on a trusted server and pass it as `apiKey`; the SDK sends it as a bearer token.
+
+```typescript
+import { HttpClient } from 'wauldo';
+
+const client = new HttpClient({
+  baseUrl: 'https://api.wauldo.com',
+  apiKey: 'YOUR_API_KEY',
+});
+
+const check = await client.factCheck(
+  'Returns are accepted within 60 days.',             // the text to check
+  'Returns are accepted within 14 days of purchase.', // the source it should rest on
+);
+console.log(check.verdict, check.action, check.claims[0]?.reason);
+```
+
+Example output:
+
+```text
+rejected block numerical_mismatch
+```
+
+The source says 14 days and the claim says 60: the claim is rejected, the recommended action is to block it, and the reason names the mismatch.
+
+**Then run an agent.** A run is checked against the documents you uploaded, so the sample uploads the policy first.
+
+```typescript
+import { AgentsClient, HttpClient, supportScore } from 'wauldo';
+
+const config = { baseUrl: 'https://api.wauldo.com', apiKey: 'YOUR_API_KEY' };
+await new HttpClient(config).ragUpload('Returns are accepted within 14 days of purchase.', 'policy.txt');
+
+const agents = new AgentsClient(config);
+const agent = await agents.create({
+  name: 'support-bot',
+  description: 'Answers questions about the return policy',
+  wauldoToml: '[agent]\nname = "support-bot"\n\n[model]\nprovider = "openrouter"\nname = "auto"',
+});
+
+const task = await agents.runAndWait(agent.id, 'Can I return a shirt 30 days after purchase?');
+console.log(task.result);
+if (task.verification) console.log(task.verification.verdict, supportScore(task.verification));
+```
+
+`task.result` is the answer, `verdict` says how far the sources back it (`SAFE`, `PARTIAL`, `CONFLICT`, `UNVERIFIED`, …) and `supportScore(...)` returns the support score, which goes from 0 to 1 and rises with the share of its claims that the sources support: 0 when they support none, up to 1 when they support all. With no document uploaded, there is nothing to check against: the verdict is `UNVERIFIED` and the score is 0. An agent name is unique, so `create` works once per name: keep the agent's `id`, or find it again with `agents.list()`.
+
+## Features
+
+- **Verified agent runs** — create an agent, run it, and get the answer with a verdict, a support score and the claims that were checked.
+- **Fact-check of any text** — send a text and its source; get a verdict, a recommended action, and the reason for each rejected claim.
+- **Answers from your documents** — upload text or files, ask a question, and read the answer with the passages it rests on, or a refusal when they do not hold the answer.
+- **Streaming, webhooks and human approval** — follow a run state by state, receive it on a webhook, or pause it until someone approves.
+- **OpenAI-compatible chat** — completions, streaming and a conversation helper on the same client.
+
+## Authentication
+
+| Key | Base URL | How it is sent | Clients |
+|---|---|---|---|
+| Direct API key | `https://api.wauldo.com` | `Authorization: Bearer`, from `apiKey` | every client |
+| Legacy RapidAPI key | `https://smart-rag-api.p.rapidapi.com` | `X-RapidAPI-Key` and `X-RapidAPI-Host` headers | `HttpClient` only |
+
+```typescript
+import { AgentsClient, HttpClient } from 'wauldo';
+
+// RapidAPI key: fact-check, documents and chat, through HttpClient
+const viaRapidApi = new HttpClient({
+  baseUrl: 'https://smart-rag-api.p.rapidapi.com',
+  headers: { 'X-RapidAPI-Key': 'YOUR_RAPIDAPI_KEY', 'X-RapidAPI-Host': 'smart-rag-api.p.rapidapi.com' },
+});
+// Direct API key: the same HttpClient calls, plus agents and the other clients
+const client = new HttpClient({ baseUrl: 'https://api.wauldo.com', apiKey: 'YOUR_API_KEY' });
+const agents = new AgentsClient({ baseUrl: 'https://api.wauldo.com', apiKey: 'YOUR_API_KEY' });
+```
+
+A direct key works on `api.wauldo.com`; a legacy RapidAPI key works on the RapidAPI host only. `HttpClient` defaults to `http://localhost:3000` and the other clients require `baseUrl`, so pass it each time. Plans and limits are on the [pricing page](https://wauldo.com/pricing).
+
+`AgentsClient`, `MemoryClient`, `WorkflowsClient` and `HistoryClient` also take `tenant` for legacy `tig_live_` credentials. For a managed `wld_live_` key, the SDK omits that override and the server derives the account from the key. `POST /v1/embeddings` is not available to managed client keys; the TypeScript client throws a `ServerError` with code 403 before sending that request.
+
+With a direct key, `client.getUsage()` (`GET /v1/usage`) reports the account's requests this month (`used`, `limit`, `remaining`) and, on the free plans, today (`daily_used`, `daily_limit`, `daily_remaining`). `limit` is `null` on an unmetered plan.
+
+## Usage
+
+### Agents
+
+```typescript
+import { AgentsClient, supportScore } from 'wauldo';
+
+const agents = new AgentsClient({ baseUrl: 'https://api.wauldo.com', apiKey: 'YOUR_API_KEY' });
+const agent = await agents.create({
+  name: 'support-bot',
+  description: 'Answers questions about the return policy',
+  wauldoToml: '[agent]\nname = "support-bot"\n\n[model]\nprovider = "openrouter"\nname = "auto"',
+  preset: 'general_task', // the default workflow; `customPreset` takes an inline one
+});
+
+const task = await agents.runAndWait(agent.id, 'Can I return a shirt 30 days after purchase?', {
+  verificationMode: 'strict', // or 'balanced', 'permissive' (the default)
+});
+console.log(task.status, task.result);
+
+const v = task.verification;
+if (v) {
+  console.log(v.verdict, supportScore(v), v.message ?? '');
+  for (const claim of v.claims) console.log(claim.supported, claim.text);
+}
+```
+
+`runAndWait` is one call: the server holds the response while the run completes, so a quick run comes back verified in a single round-trip. The verdicts are the values of the `Verdict` type: `SAFE`, `PARTIAL`, `UNCERTAIN`, `CONFLICT`, `BLOCK`, `UNVERIFIED` and `INSUFFICIENT_CLAIMS`; `message` gives the context when the verdict is not `SAFE`. Create an agent once and keep its `id`: names are unique within an account, so creating `support-bot` a second time throws an `HttpError` (`agents.list()` finds the existing one).
+
+To follow a run while it executes, start it with `run` and stream its states:
+
+```typescript
+import { isTerminalTransition, terminalPayload } from 'wauldo';
+
+const run = await agents.run(agent.id, 'Can I return a shirt 30 days after purchase?');
+for await (const event of agents.streamTask(run.task_id)) {
+  console.log(event.state_name, `${event.duration_ms} ms`);
+  if (isTerminalTransition(event)) {
+    const done = terminalPayload(event); // the last event carries the task; null when withheld
+    console.log(done?.status, done?.result ?? done?.error);
+  }
+}
+```
+
+An event named `STREAM_LAGGED` is a notice, not a state: the stream fell behind, the run goes on, and the terminal event still comes.
+
+<details>
+<summary>Webhooks, sharing and timeouts</summary>
+
+```typescript
+import { TaskTimeoutError } from 'wauldo';
+
+// The server POSTs the task to the webhook when the run ends; autoShare returns a public link.
+const batch = await agents.run(agent.id, 'Can I return a shirt 30 days after purchase?', undefined, undefined, {
+  webhookUrl: 'https://example.com/hooks/wauldo',
+  autoShare: true,
+});
+console.log(batch.share_url);
+// Waiting has a limit (360 s by default). Past it, the task keeps running.
+try {
+  await agents.waitForTask(batch.task_id, { timeoutMs: 60_000 });
+} catch (e) {
+  if (!(e instanceof TaskTimeoutError)) throw e;
+  console.log(`${e.taskId} is still ${e.lastStatus}`);
+  await agents.waitForTask(e.taskId); // keep waiting
+}
+```
+
+The webhook URL must be a public `http(s)` address. A shared link expires 30 days after it is published; `unshareTask` withdraws it earlier. For a long run, pass a larger `timeoutMs`, stream it, or use a webhook.
+
+</details>
+
+<details>
+<summary>Human approval</summary>
+
+```typescript
+const pending = await agents.run(agent.id, 'Can I return a shirt 30 days after purchase?');
+await agents.pauseTask(pending.task_id, 'check the answer before it is sent');
+const paused = await agents.getTask(pending.task_id);
+console.log(paused.status, paused.decisions); // "paused_for_approval", with the reason
+await agents.approveTask(pending.task_id); // it runs again; rejectTask() cancels it instead
+```
+
+`waitForTask` and `runAndWait` return as soon as a task is paused (`task.status === 'paused_for_approval'`). A task left paused 7 days without a decision is cancelled.
+
+</details>
+
+<details>
+<summary>Failed tasks and error codes</summary>
+
+```typescript
+import { taskErrorInfo } from 'wauldo';
+
+// A failed task is not an exception: its error reads "code: message".
+const info = taskErrorInfo(task); // { code, message } | null
+if (task.status === 'failed' && info) {
+  if (info.code === 'invalid_preset' || info.code === 'invalid_agent_config') {
+    console.error(`Fix the agent: ${info.message}`);
+  } else {
+    await agents.resumeTask(task.task_id); // transient: run it again as a new task
+  }
+}
+```
+
+| `info.code` | Meaning | What to do |
+|---|---|---|
+| `invalid_preset` | The agent names a workflow preset that does not exist | Fix the agent |
+| `invalid_agent_config` | The agent's inline workflow could not be loaded | Fix the agent |
+| `input_too_large` | The request is too large for the model | Shorten the prompt or use fewer or smaller documents |
+| `rate_limited` | The model service is saturated | Retry in a few minutes |
+| `timeout` | The run did not finish within its time limit | Retry, or simplify the request |
+| `model_unavailable` | The model service is temporarily unavailable | Retry later |
+| `run_failed` | The run failed for another reason | Retry later |
+
+New codes may be added: handle an unknown one like `run_failed`. An error that does not start with a code (a task cancelled after 7 days without an approval decision) has `code` set to `null` and the whole error in `message`.
+
+</details>
+
+### Fact-check any text
+
+```typescript
+import { HttpClient, guardIsBlocked } from 'wauldo';
+
+const client = new HttpClient({ baseUrl: 'https://api.wauldo.com', apiKey: 'YOUR_API_KEY' });
+
+const check = await client.factCheck(
+  'Returns are accepted within 60 days.',
+  'Returns are accepted within 14 days of purchase.',
+);
+console.log(`${check.verdict}: ${check.supported_claims} of ${check.total_claims} claims supported`);
+for (const claim of check.claims) {
+  console.log(`- ${claim.text} -> ${claim.verdict} (${claim.reason ?? 'no reason'})`);
+  console.log(`  evidence: ${claim.evidence}`);
+}
+if (guardIsBlocked(check)) console.log('Do not show this text to the user.');
+```
+
+Example output:
+
+```text
+rejected: 0 of 1 claims supported
+- Returns are accepted within 60 days. -> rejected (numerical_mismatch)
+  evidence: Returns are accepted within 14 days of purchase.
+Do not show this text to the user.
+```
+
+`verdict` is `verified`, `weak` or `rejected`; `action` is `allow`, `review` or `block`; `guardIsSafe(check)` is true for `verified` and `guardIsBlocked(check)` for `block`. The default mode, `'lexical'`, is the fastest: it accepts a claim on its wording, and a meaning check can still reject it, never accept it; pass `'hybrid'` or `'semantic'` as the third argument to also accept on meaning. `guard` is an alias of `factCheck`.
+
+Pass the user's question as `query` to also learn whether the text answers it. A text can be fully verified and still off-topic: `relevance` never changes the factual verdict. Read it through its `verdict`, not through the raw `score`.
+
+```typescript
+const answer = await client.factCheck(
+  'Returns are accepted within 14 days of purchase.',
+  'Returns are accepted within 14 days of purchase.',
+  'lexical',
+  { query: 'Can I return a shirt 30 days after purchase?' },
+);
+console.log(answer.verdict);                     // "verified"
+console.log(answer.relevance?.verdict);          // "relevant", "partial" or "off_topic"
+console.log(answer.relevance_warning ?? 'none'); // set when relevance could not be computed
+```
+
+### Answers from your documents
 
 ```typescript
 import { HttpClient } from 'wauldo';
 
 const client = new HttpClient({ baseUrl: 'https://api.wauldo.com', apiKey: 'YOUR_API_KEY' });
 
-// Upload a document
-await client.ragUpload('Our refund policy allows returns within 60 days...', 'policy.txt');
+await client.ragUpload('Returns are accepted within 14 days of purchase.', 'policy.txt');
 
-// Ask a question — answer is verified against the source
 const result = await client.ragQuery('What is the refund policy?');
 console.log(result.answer);
-console.log(result.sources);
-```
-
-> Got your key from RapidAPI? Use the RapidAPI host instead — see [RapidAPI](#rapidapi).
-
-```
-Output:
-Answer: Returns are accepted within 60 days of purchase.
-Sources: policy.txt — "Our refund policy allows returns within 60 days"
-Grounded: true | Confidence: 0.92
-```
-
-[Try the demo](https://wauldo.com/demo) | [Get a free API key](https://rapidapi.com/binnewzzin/api/smart-rag-api)
-
----
-
-## Why Wauldo (and not standard RAG)
-
-**Typical RAG pipeline**
-
-```
-retrieve → generate → hope it's correct
-```
-
-**Wauldo pipeline**
-
-```
-retrieve → extract facts → generate → verify → return or refuse
-```
-
-If the answer can't be verified, it returns **"insufficient evidence"** instead of guessing.
-
-### See the difference
-
-```
-Document: "Refunds are processed within 60 days"
-
-Typical RAG:  "Refunds are processed within 30 days"     ← wrong
-Wauldo:       "Refunds are processed within 60 days"     ← verified
-              or "insufficient evidence" if unclear       ← safe
-```
-
----
-
-## Examples
-
-### Upload a PDF and ask questions
-
-```typescript
-// Upload — text extraction + quality scoring happens server-side
-const upload = await client.uploadFile(filePath, { title: 'Q3 Contract' });
-console.log(`Extracted ${upload.chunks_count} chunks, quality: ${upload.quality?.label ?? 'n/a'}`);
-
-// Query
-const result = await client.ragQuery('What are the payment terms?');
-console.log(`Answer: ${result.answer}`);
-console.log(`Confidence: ${Math.round(result.audit.confidence * 100)}%`);
-console.log(`Grounded: ${result.audit.grounded}`);
-```
-
-### Guard — fact-check any LLM output
-
-```typescript
-const result = await client.guard(
-  'Returns are accepted within 60 days.',
-  'Our policy allows returns within 14 days.',
-  'lexical',
-);
-console.log(result.verdict);          // "rejected"
-console.log(result.action);           // "block"
-console.log(result.claims[0].reason); // "numerical_mismatch"
-```
-
-Optionally score how well the text answers the original question — decoupled
-from the factual verdict (a verified answer can still be off-topic):
-
-```typescript
-const result = await client.factCheck(
-  'Rust was first released in 2010 by Mozilla Research.',
-  'Rust is a systems language released in 2010 by Mozilla Research.',
-  'lexical',
-  { query: 'What year was Rust released?' },
-);
-console.log(result.verdict);            // "verified"
-console.log(result.relevance?.verdict); // "relevant" | "partial" | "off_topic"
-console.log(result.relevance?.score);   // cosine similarity — interpret through verdict, not absolute value
-```
-
-### Deployed Agents — create, run, stream
-
-```typescript
-import { AgentsClient, TaskTimeoutError, isTerminalTransition, taskErrorInfo, terminalPayload } from 'wauldo';
-
-const agents = new AgentsClient({
-  baseUrl: 'https://api.wauldo.com',
-  apiKey: 'YOUR_API_KEY',
-  tenant: 'my-tenant',
-  // maxRetries: 3 (default). Transient failures are retried, Retry-After honoured:
-  // 429/503 on any call, 500/502/504 and network errors on GET only.
-});
-
-const agent = await agents.create({
-  name: 'support-bot',
-  description: 'Answers refund questions',
-  wauldoToml: `[agent]\nname = "support-bot"\n[model]\nprovider = "openrouter"\nname = "auto"`,
-  preset: 'general_task', // or 'rust_backend_architect', 'rag_data_engineer', ...
-});
-
-// One call: the server holds the response while the run completes,
-// so a quick run comes back verified in a single round-trip.
-const task = await agents.runAndWait(agent.id, 'Can I return a shirt 30 days after purchase?');
-console.log(task.result);                     // The answer
-console.log(task.verification?.verdict);      // SAFE | UNVERIFIED | BLOCK | …
-console.log(task.verification?.trust_score);  // 0.0 – 1.0
-console.log(task.verification?.message);      // Human-readable context when non-SAFE
-
-// Need progress events? Start the run, then stream each workflow state as it completes.
-const run = await agents.run(agent.id, 'Can I return a shirt 30 days after purchase?');
-for await (const event of agents.streamTask(run.task_id)) {
-  // STREAM_LAGGED is a notice, not a state: the stream fell behind, the run goes on and
-  // the terminal event still comes (agents.getTask holds every state of the run).
-  console.log(`  ${event.state_name}: ${event.duration_ms}ms  (${event.completion_tokens} tok)`);
-  if (isTerminalTransition(event)) { // last event: result + verification, nothing left to fetch
-    console.log(terminalPayload(event)?.result ?? event.condition); // payload null when withheld
-  }
-}
-
-// Batch job: no polling, the server POSTs the task to your webhook when the run ends;
-// autoShare returns a public link to the run at creation.
-const batch = await agents.run(agent.id, 'Summarise ticket #4521', undefined, undefined, {
-  webhookUrl: 'https://example.com/hooks/wauldo',
-  autoShare: true,
-});
-console.log(batch.share_url);
-
-// Waiting has a limit (timeoutMs, default 360 s: enough for ordinary runs); the task
-// keeps running past it. For long runs, pass a larger timeoutMs, stream, or use a webhook.
-try {
-  await agents.waitForTask(batch.task_id, { timeoutMs: 60_000 });
-} catch (e) {
-  if (!(e instanceof TaskTimeoutError)) throw e;
-  console.log(`${e.taskId} still ${e.lastStatus}`);
-  await agents.waitForTask(e.taskId); // keep waiting
-}
-
-// Human approval: pause a task, then approve (it runs again) or reject (cancelled).
-// The reason is stored with the decision (task.decisions). A task left paused 7 days
-// without a decision is cancelled; resumeTask() runs it again as a new task.
-await agents.pauseTask(batch.task_id, 'check the refund amount');
-await agents.approveTask(batch.task_id); // or rejectTask
-
-// A failed task is not an exception: its error is "code: message", parsed by taskErrorInfo.
-const info = taskErrorInfo(task); // { code, message } | null
-if (task.status === 'failed' && info) {
-  if (info.code === 'invalid_preset' || info.code === 'invalid_agent_config') {
-    console.error(`Fix the agent: ${info.message}`);
-  } else {
-    await agents.resumeTask(task.task_id); // transient: run it again later
-  }
+console.log(result.audit?.grounded, result.audit?.confidence, result.audit?.confidence_label);
+for (const source of result.sources) {
+  console.log(source.document_id, source.score, source.content);
 }
 ```
 
-| Code | Meaning | What to do |
-|---|---|---|
-| `invalid_preset` | The agent names a workflow preset that does not exist | Fix the agent |
-| `invalid_agent_config` | The agent's inline workflow could not be loaded | Fix the agent |
-| `rate_limited` | The model service is saturated | Retry in a few minutes |
-| `timeout` | The run did not finish within its time limit | Retry, or simplify the request |
-| `model_unavailable` | The model service is temporarily unavailable | Retry later |
-| `run_failed` | The run failed for another reason | Retry later |
+When the passages do not hold the answer, `result.answer` says that the documents lack the evidence instead of guessing. `audit.grounded` says whether the answer rests on the retrieved passages, and `audit.confidence` is the estimate, from 0 to 1, that those passages answer the question; `result.audit` holds the rest of the audit trail. A file (PDF, DOCX, image or text, 10 MB at most) goes through `client.uploadFile('./return-policy.pdf', { title: 'Return policy' })`. The server replaces the personal data it detects (emails, phone numbers, card numbers, IBANs, social security numbers) with placeholders before indexing; pass `{ piiPolicy: 'keep' }` to store the text as sent.
 
-New codes may be added: handle an unknown one like `run_failed`. An error that
-does not start with a code (a task cancelled after 7 days without an approval
-decision) has a `null` code and the whole error in `message`.
-
-`create({ ..., customPreset })` takes an inline workflow at creation, used from the agent's first run.
-
-### Chat (OpenAI-compatible)
+### Chat and streaming
 
 ```typescript
-const reply = await client.chatSimple('auto', 'Explain async/await in TypeScript');
-console.log(reply);
-```
+import { HttpClient } from 'wauldo';
 
-### Streaming
+const client = new HttpClient({ baseUrl: 'https://api.wauldo.com', apiKey: 'YOUR_API_KEY' });
 
-```typescript
+console.log(await client.chatSimple('auto', 'Write a one-line greeting for a support chat.'));
+
 const stream = client.chatStream({
   model: 'auto',
-  messages: [{ role: 'user', content: 'Hello!' }],
+  messages: [{ role: 'user', content: 'Explain a 14-day return policy in two sentences.' }],
 });
-for await (const chunk of stream) {
-  process.stdout.write(chunk);
-}
+for await (const chunk of stream) process.stdout.write(chunk);
+
+const conversation = client.conversation({ system: 'You answer questions about returns.', model: 'auto' });
+console.log(await conversation.say('Can I return a shirt 30 days after purchase?'));
+console.log(await conversation.say('And after 10 days?')); // the history is sent with it
 ```
 
-### Conversation
+`client.chat(request)` returns the whole `ChatResponse` and `client.listModels()` the available models. A chat response carries no verdict: to check one, pass its text to `factCheck`.
+
+### More clients
+
+All are imported from `wauldo`. The first three take `baseUrl`, `apiKey` and `tenant` like `AgentsClient`, and `MockHttpClient` takes no argument; the [docs](https://wauldo.com/docs) describe the memory and workflow endpoints.
+
+| Client | What it covers |
+|---|---|
+| `MemoryClient` | Key-value memory by namespace: `set`, `get`, `list`, `search`, `delete` |
+| `WorkflowsClient` | State-machine workflows: `create`, `startRun`, `waitForRun` |
+| `HistoryClient` | The log of finished tasks: `list`, `iterPages`, `export` (CSV, JSONL or JSON), `deleteTask` |
+| `MockHttpClient` | A stand-in for `HttpClient` in tests: fixed chat, embedding and document responses, no server |
+
+### Language-specific notes
+
+- The samples use top-level `await`: run them as ES modules (`.mjs`, `.mts`, or `"type": "module"` in `package.json`), or wrap them in an `async` function.
+- No runtime dependency: the clients use what Node 18 ships (`fetch`, streams, `FormData`).
+- The package ships an ES module build and a CommonJS build, each with its type declarations: `import { HttpClient } from 'wauldo'` or `const { HttpClient } = require('wauldo')`. Everything is exported from `'wauldo'`; there are no subpath imports.
+- Responses are plain objects typed by exported interfaces (`Task`, `TaskVerification`, `GuardResponse`, `RagQueryResponse`, …); their fields keep the API's `snake_case` names, while options are `camelCase`.
+- `AgentsClient` (plural) runs deployed agents over the API. `AgentClient` is different: it talks to a local MCP server.
+
+## Error handling
+
+| Error | Thrown when | Also carries |
+|---|---|---|
+| `WauldoError` | Base class of the SDK's own errors | `message`, `code` |
+| `HttpError` | An HTTP client got an HTTP error status; a `ServerError` | `status`, `statusText`, `body` |
+| `RateLimitError` | Any HTTP client received a final 429 response | `retryAfter`, `limit`, `remaining`, `resetAt`; also an `HttpError` |
+| `ServerError` | An error event inside a stream | `code` |
+| `TaskTimeoutError` | A wait on a task ran out; a `TimeoutError` | `taskId`, `lastStatus` |
+| `ValidationError` | An argument was refused before anything was sent | `field` |
 
 ```typescript
-const conv = client.conversation({ system: 'You are an expert on TypeScript.', model: 'auto' });
-const reply = await conv.say('What are generics?');
-const followUp = await conv.say('Give me an example');
-```
+import { AgentsClient, HttpError, RateLimitError, TaskTimeoutError } from 'wauldo';
 
----
-
-## Features
-
-- **Pre-generation fact extraction** — numbers, dates, limits injected as constraints
-- **Post-generation grounding check** — every answer verified against sources
-- **Guard API** — verify any claim against any source (3 modes: lexical, hybrid, semantic)
-- **Native PDF/DOCX upload** — server-side extraction with quality scoring
-- **Smart model routing** — auto-selects cheapest model that meets quality
-- **OpenAI-compatible** — swap your `baseUrl`, keep your existing code
-- **Zero dependencies** — uses Node 18+ built-in APIs (fetch, ReadableStream)
-
----
-
-## Error Handling
-
-```typescript
-import { HttpClient, ServerError } from 'wauldo';
+const agents = new AgentsClient({ baseUrl: 'https://api.wauldo.com', apiKey: 'YOUR_API_KEY' });
 
 try {
-  const response = await client.chat({ model: 'auto', messages: [{ role: 'user', content: 'Hello' }] });
-} catch (error) {
-  if (error instanceof ServerError) {
-    console.error(`Server error [${error.code}]: ${error.message}`);
-  }
-}
-```
-
-`AgentsClient` and `WorkflowsClient` reject with `HttpError` on an
-HTTP error status. It extends `ServerError` (so `WauldoError`), with `code` set
-to the HTTP status, and keeps `status`, `statusText` and `body` (the server's
-JSON error). A wait that runs out rejects with `TaskTimeoutError`.
-
-```typescript
-import { HttpError, TaskTimeoutError } from 'wauldo';
-
-try {
-  const task = await agents.runAndWait(agentId, 'Qualify acme.com');
+  const task = await agents.runAndWait('YOUR_AGENT_ID', 'Can I return a shirt 30 days after purchase?');
+  console.log(task.status);
 } catch (e) {
-  if (e instanceof HttpError) console.error(e.status, e.body);
-  else if (e instanceof TaskTimeoutError) await agents.waitForTask(e.taskId);
+  if (e instanceof RateLimitError) console.error(e.retryAfter, e.remaining);
+  else if (e instanceof HttpError) console.error(e.status, e.body); // the server's JSON error
+  else if (e instanceof TaskTimeoutError) await agents.waitForTask(e.taskId); // keep waiting
   else throw e;
 }
 ```
 
----
+A failed task is not an exception: read `taskErrorInfo(task)` (see "Failed tasks and error codes" under [Agents](#agents)). A network failure surfaces as the `TypeError` of `fetch`.
 
-## RapidAPI
+**Retries.** `AgentsClient` retries up to 3 times (`maxRetries: 3`): a 429 or 503 on any call, and a 500, 502, 504 or connection failure on a `GET` only, so a `POST` is never replayed after a 500, 502 or 504 and an agent never runs twice. `Retry-After` is honoured, timeouts are not retried, and `maxRetries: 0` turns retries off. `HttpClient` also retries up to 3 times (`maxRetries: 3`) on a 429, 500, 502, 503, 504 or connection failure, whatever the method, and honours `Retry-After`; `chatStream` is not retried. `MemoryClient`, `WorkflowsClient` and `HistoryClient` do not retry.
 
-Keys from the free RapidAPI plan work on the RapidAPI host, not on `api.wauldo.com` (Enterprise keys):
+**Timeouts.** Each request has 120 seconds by default (`timeoutMs`, in milliseconds; 60 for `MemoryClient` and `HistoryClient`); `chat`, `chatStream`, `factCheck`, `ragUpload` and `uploadFile` also take `timeoutMs` for one call. A request that runs out of time rejects with a `DOMException`, named `TimeoutError` from `HttpClient` and `AbortError` from the other clients: it is not the SDK's `TimeoutError` class, so test `e.name`. `runAndWait` and `waitForTask` wait 360 seconds by default (`timeoutMs`), then throw `TaskTimeoutError` while the task keeps running.
 
-```typescript
-const client = new HttpClient({
-  baseUrl: 'https://smart-rag-api.p.rapidapi.com',
-  headers: {
-    'X-RapidAPI-Key': 'YOUR_RAPIDAPI_KEY',
-    'X-RapidAPI-Host': 'smart-rag-api.p.rapidapi.com',
-  },
-});
-```
+## Requirements and versioning
 
-Free tier (500 verifications/month): [RapidAPI](https://rapidapi.com/binnewzzin/api/smart-rag-api)
+[![Release workflow](https://img.shields.io/github/actions/workflow/status/wauldoai/wauldo-sdk-js/publish.yml?style=flat-square&label=release&logo=github)](https://github.com/wauldoai/wauldo-sdk-js/actions/workflows/publish.yml)
+[![Zero dependencies](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)](https://www.npmjs.com/package/wauldo?activeTab=dependencies)
 
----
-
-[Website](https://wauldo.com) | [Docs](https://wauldo.com/docs) | [Demo](https://wauldo.com/demo) | [Benchmarks](https://wauldo.com/benchmarks)
+- Node 18 or later. No runtime dependency.
+- The package is in its 0.x series: a minor version can carry a breaking change, and each one is marked in the [changelog](https://github.com/wauldoai/wauldo-sdk-js/blob/main/CHANGELOG.md).
 
 ## Contributing
 
-PRs welcome. Check the [good first issues](https://github.com/wauldoai/wauldo-sdk-js/labels/good%20first%20issue).
+Found a bug? Have a feature request? [Open an issue](https://github.com/wauldoai/wauldo-sdk-js/issues).
+
+---
+
+## Related
+
+- **[wauldo.com](https://wauldo.com)** — the platform
+- **[wauldo.com/leaderboard](https://wauldo.com/leaderboard)** — public benchmark, each run listed with its date
+- **[wauldo-sdk-python](https://github.com/wauldoai/wauldo-sdk-python)** · **[wauldo-sdk-rust](https://github.com/wauldoai/wauldo-sdk-rust)** — the same API in Python and Rust
+- **[wauldo-leaderboard](https://github.com/wauldoai/wauldo-leaderboard)** — the benchmark runner, MIT
+
+---
 
 ## License
 
-MIT — see [LICENSE](./LICENSE)
+MIT — see [LICENSE](https://github.com/wauldoai/wauldo-sdk-js/blob/main/LICENSE).
+
+<p align="center"><sub>Built by the Wauldo team. If it is useful to you, a star helps others find it.</sub></p>

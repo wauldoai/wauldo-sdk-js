@@ -1,8 +1,8 @@
 /**
- * History API client — Wauldo Funnel #1 audit log.
+ * History API client: list, export and erase a tenant's task audit log.
  *
  * Read-only access to a tenant's task history (every completed task is
- * persisted to a tenant-scoped DynamoDB audit log on the server side,
+ * persisted to a tenant-scoped audit log on the server side,
  * exposed via /v1/history). Mirrors {@link MemoryClient} shape so a
  * caller already familiar with the Memory API has zero ramp-up.
  *
@@ -33,6 +33,37 @@
  * ```
  */
 
+import { addLegacyTenantHeader } from "./auth.js";
+import { httpErrorFromResponse } from "./errors.js";
+
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+
+async function readErrorBody(response: Response): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const available = MAX_ERROR_BODY_BYTES - bytes;
+      if (value.byteLength > available) {
+        text += decoder.decode(value.subarray(0, available), { stream: true });
+        await reader.cancel().catch(() => {});
+        return text + decoder.decode();
+      }
+      bytes += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export interface HistoryClientConfig {
   baseUrl: string;
   apiKey?: string;
@@ -58,9 +89,9 @@ export interface HistoryListResponse {
   items: TaskHistoryEntry[];
   next_cursor: string | null;
   /**
-   * `false` when the server hasn't wired its DynamoDB store (self-host
-   * without IAM perm). UI should show "audit log not enabled" rather
-   * than "no events yet" in that case.
+   * `false` when the server has no audit store configured (a
+   * self-hosted server can run without one). UI should show "audit log
+   * not enabled" rather than "no events yet" in that case.
    */
   enabled: boolean;
 }
@@ -86,7 +117,7 @@ export class HistoryClient {
   private headers(): Record<string, string> {
     const h: Record<string, string> = { "Content-Type": "application/json" };
     if (this.config.apiKey) h["Authorization"] = `Bearer ${this.config.apiKey}`;
-    if (this.config.tenant) h["x-rapidapi-user"] = this.config.tenant;
+    addLegacyTenantHeader(h, this.config.apiKey, this.config.tenant);
     return h;
   }
 
@@ -109,8 +140,8 @@ export class HistoryClient {
         signal: controller.signal,
       });
       if (!resp.ok) {
-        const body = await resp.text().catch(() => "");
-        throw new Error(`HTTP ${resp.status} ${resp.statusText}: ${body.slice(0, 200)}`);
+        const body = await readErrorBody(resp).catch(() => "");
+        throw httpErrorFromResponse(resp, body);
       }
       return resp;
     } finally {

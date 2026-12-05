@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { AgentClient } from '../src/client.js';
-import { ValidationError } from '../src/errors.js';
+import { ToolNotFoundError, ValidationError } from '../src/errors.js';
 
 describe('AgentClient validation', () => {
   const client = new AgentClient({ autoConnect: false });
@@ -19,6 +19,12 @@ describe('AgentClient validation', () => {
     it('should reject invalid branches', async () => {
       await expect(client.reason('test', { branches: 0 })).rejects.toThrow(ValidationError);
       await expect(client.reason('test', { branches: 11 })).rejects.toThrow(ValidationError);
+    });
+
+    it('throws ToolNotFoundError: the server has no reasoning tool', async () => {
+      const error = await client.reason('How to sort nearly sorted data?').catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ToolNotFoundError);
+      expect((error as ToolNotFoundError).toolName).toBe('reason_tree_of_thought');
     });
   });
 

@@ -6,6 +6,7 @@ import {
   ValidationError,
   TimeoutError,
   ToolNotFoundError,
+  RateLimitError,
 } from '../src/errors.js';
 
 describe('WauldoError', () => {
@@ -46,6 +47,18 @@ describe('ServerError', () => {
     const error = new ServerError('Server failed', -32603);
     expect(error.message).toBe('Server failed');
     expect(error.code).toBe(-32603);
+  });
+});
+
+describe('RateLimitError', () => {
+  it('reads the additive Unix reset timestamp while preserving the descriptive reset label', () => {
+    const error = new RateLimitError(
+      'Too Many Requests',
+      JSON.stringify({ error: { details: { reset_at: 'First day of next month (UTC)', reset_at_unix: 1793491200 } } }),
+      new Headers({ 'retry-after': '60' }),
+    );
+    expect(error.resetAt).toBe(1793491200);
+    expect(error.retryAfter).toBe(60);
   });
 });
 

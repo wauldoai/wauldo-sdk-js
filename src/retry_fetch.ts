@@ -3,9 +3,17 @@
  */
 
 import type { LogLevel } from './http_types.js';
+import { HttpError, httpErrorFromResponse } from './errors.js';
 
 /** HTTP status codes eligible for automatic retry */
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+/**
+ * Longest `Retry-After` worth waiting for inside one call. Beyond it the server is naming a
+ * quota window (a daily quota answers with the time left until it resets), not a pause: the
+ * error is thrown at once, and its `retryAfter` says when to come back.
+ */
+export const MAX_RETRY_AFTER_MS = 30_000;
 
 /** Configuration for the retry fetch wrapper */
 export interface RetryConfig {
@@ -54,18 +62,22 @@ export async function fetchWithRetry<T>(
         return resp.json() as Promise<T>;
       }
       config.onResponse?.(resp.status, durationMs);
-      if (RETRYABLE_STATUSES.has(resp.status) && attempt < config.maxRetries) {
+      if (
+        RETRYABLE_STATUSES.has(resp.status)
+        && attempt < config.maxRetries
+        && !retryAfterTooLong(resp)
+      ) {
         const waitMs = computeBackoff(config.retryBackoffMs, attempt, resp);
         config.onLog?.('warn', `${method} ${path} -> ${resp.status}, retrying in ${waitMs}ms`);
         await sleep(waitMs);
-        lastError = new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+        lastError = httpErrorFromResponse(resp, await resp.text());
         continue;
       }
       const text = await resp.text();
       let message = text;
       try { const j = JSON.parse(text); if (j?.error?.message) message = j.error.message; } catch { /* not JSON: keep the raw body */ }
       config.onLog?.('error', `${method} ${path} -> ${resp.status}: ${message}`);
-      const err = new Error(`HTTP ${resp.status}: ${message}`);
+      const err = httpErrorFromResponse(resp, text);
       config.onError?.(err);
       throw err;
     } catch (err) {
@@ -76,7 +88,7 @@ export async function fetchWithRetry<T>(
         lastError = err;
         continue;
       }
-      if (err instanceof Error) {
+      if (err instanceof Error && !(err instanceof HttpError)) {
         config.onError?.(err);
       }
       throw err;
@@ -91,6 +103,11 @@ function withoutContentType(headers: Record<string, string>): Record<string, str
   return Object.fromEntries(
     Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'content-type'),
   );
+}
+
+function retryAfterTooLong(resp: Response): boolean {
+  const seconds = Number(resp.headers.get('Retry-After') ?? '');
+  return Number.isFinite(seconds) && seconds * 1_000 > MAX_RETRY_AFTER_MS;
 }
 
 function computeBackoff(retryBackoffMs: number, attempt: number, resp: Response): number {

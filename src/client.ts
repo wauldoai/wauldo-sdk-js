@@ -2,7 +2,7 @@
  * Wauldo client implementation
  */
 
-import { ConnectionError, ValidationError } from './errors.js';
+import { ConnectionError, ToolNotFoundError, ValidationError } from './errors.js';
 import { StdioTransport } from './transport.js';
 import type {
   ClientOptions,
@@ -57,8 +57,8 @@ function parseRetrievalResults(raw: string): Chunk[] {
  * const client = new AgentClient();
  * await client.connect();
  *
- * const result = await client.reason("How to optimize this algorithm?");
- * console.log(result.solution);
+ * const result = await client.extractConcepts('fn main() {}', 'code');
+ * console.log(result.concepts.length);
  *
  * client.disconnect();
  * ```
@@ -137,16 +137,14 @@ export class AgentClient {
   // Reasoning
 
   /**
-   * Perform Tree-of-Thought reasoning on a problem
+   * Tree-of-Thought reasoning: not available.
    *
-   * @example
-   * ```typescript
-   * const result = await client.reason(
-   *   "What's the best sorting algorithm for nearly sorted data?",
-   *   { depth: 4, branches: 3 }
-   * );
-   * console.log(result.solution);
-   * ```
+   * The MCP server has no reasoning tool, so this method always throws
+   * `ToolNotFoundError('reason_tree_of_thought')` once its arguments are valid,
+   * without calling the server.
+   *
+   * @deprecated Since 0.20.0, removed in the next major version. Ask a model
+   * through `HttpClient.chat()` instead.
    */
   async reason(
     problem: string,
@@ -164,60 +162,8 @@ export class AgentClient {
       throw new ValidationError('Branches must be between 1 and 10', 'branches');
     }
 
-    const content = await this.callTool('reason_tree_of_thought', {
-      problem,
-      depth,
-      branches,
-    });
-
-    return this.parseReasoningResult(content, problem, depth, branches);
-  }
-
-  private parseReasoningResult(
-    content: string,
-    problem: string,
-    depth: number,
-    branches: number
-  ): ReasoningResult {
-    // Try JSON first (structured output from server v0.2+)
-    try {
-      const data = JSON.parse(content);
-      if (data.solution !== undefined) {
-        return {
-          problem: data.problem ?? problem,
-          solution: data.solution,
-          thoughtTree: data.thought_tree ?? content,
-          depth: data.depth ?? depth,
-          branches: data.branches ?? branches,
-          rawContent: content,
-        };
-      }
-    } catch { /* fallback below */ }
-
-    // Fallback: markdown heuristic parser
-    const lines = content.split('\n');
-    let solution = '';
-    let inSolution = false;
-
-    for (const line of lines) {
-      if (line.includes('Solution:') || line.includes('Best path:')) {
-        inSolution = true;
-        continue;
-      }
-      if (inSolution && line.trim()) {
-        solution = line.trim();
-        break;
-      }
-    }
-
-    return {
-      problem,
-      solution: solution || 'See thought tree for analysis',
-      thoughtTree: content,
-      depth,
-      branches,
-      rawContent: content,
-    };
+    // The server never had this tool: say so instead of a round trip that fails.
+    throw new ToolNotFoundError('reason_tree_of_thought');
   }
 
   // Concept extraction

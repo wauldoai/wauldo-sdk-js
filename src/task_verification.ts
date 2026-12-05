@@ -11,7 +11,10 @@ export type Verdict =
   | "BLOCK"
   | "CONFLICT"
   | "UNVERIFIED"
-  /** The answer was too short or empty to extract a claim to verify. */
+  /**
+   * The answer states nothing that can be checked: empty, only greetings,
+   * opinions or code, or a statement that the sources do not cover the question.
+   */
   | "INSUFFICIENT_CLAIMS";
 
 /** A single verified claim from an agent output. */
@@ -83,13 +86,19 @@ export interface TaskVerification {
   confidence: number;
   trust_score: number;
   /**
-   * Public name for `trust_score` (0-1 fraction of claims supported
-   * by the sources). Optional on the wire; always equals `trust_score`
+   * Public name for `trust_score`: a 0-1 score that rises with the share
+   * of claims the sources support (0 when none are, up to 1 when all are;
+   * that share or a stricter function of it depending on the verification
+   * path, capped when the verdict is downgraded). Optional on the wire; always equals `trust_score`
    * when populated. Prefer the `supportScore()` helper to read it.
    */
   support_score?: number;
   verification_source: string;
   claims: TaskClaim[];
+  /**
+   * Always 0: kept for compatibility; the verification never starts a new
+   * run of the agent.
+   */
   verification_retries: number;
   /** Human-readable context for non-SAFE verdicts. */
   message?: string | null;

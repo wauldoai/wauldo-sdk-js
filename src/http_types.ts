@@ -60,6 +60,27 @@ export interface ModelList {
   data: ModelInfo[];
 }
 
+// ── Usage ───────────────────────────────────────────────────────────────
+
+/**
+ * Response from GET /v1/usage: the calling account's usage, for a Wauldo
+ * Studio API key (`wld_live_`) only. `limit` and `remaining` are `null` on an
+ * unmetered plan; the `daily_*` fields are set on the no-cost plans, whose
+ * requests are also capped per UTC day.
+ */
+export interface UsageResponse {
+  plan: string;
+  period_start: string;
+  period_end: string;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  daily_used: number;
+  daily_limit: number | null;
+  daily_remaining: number | null;
+  daily_reset_at: string;
+}
+
 // ── Embeddings ──────────────────────────────────────────────────────────
 
 export interface EmbeddingData {

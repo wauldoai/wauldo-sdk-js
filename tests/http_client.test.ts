@@ -7,12 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpClient, MAX_UPLOAD_FILE_BYTES } from '../src/http_client.js';
+import { RateLimitError } from '../src/errors.js';
 import type {
   ChatMessage,
   ChatRequest,
   ChatResponse,
   EmbeddingResponse,
   ModelList,
+  UsageResponse,
   OrchestratorResponse,
   RagQueryResponse,
   RagUploadResponse,
@@ -286,6 +288,28 @@ describe('HttpClient mock tests', () => {
     expect(result.data[1].owned_by).toBe('ollama');
   });
 
+  it('getUsage() reads the account report from GET /v1/usage', async () => {
+    const report: UsageResponse = {
+      plan: 'basic',
+      period_start: '2026-12-01T00:00:00Z',
+      period_end: '2027-01-01T00:00:00Z',
+      used: 12,
+      limit: 500,
+      remaining: 488,
+      daily_used: 3,
+      daily_limit: 50,
+      daily_remaining: 47,
+      daily_reset_at: '2026-12-05T00:00:00Z',
+    };
+    mockFetch.mockResolvedValueOnce(mockJsonResponse(report));
+
+    const usage = await client.getUsage();
+    expect(usage).toEqual(report);
+    const [url, init] = mockFetch.mock.calls.at(-1) ?? [];
+    expect(String(url)).toMatch(/\/v1\/usage$/);
+    expect((init as RequestInit | undefined)?.method).toBe('GET');
+  });
+
   it('embeddings() returns embedding vectors', async () => {
     const embResp: EmbeddingResponse = {
       data: [{ embedding: [0.1, 0.2, 0.3, 0.4], index: 0 }],
@@ -297,6 +321,22 @@ describe('HttpClient mock tests', () => {
     const result = await client.embeddings('test input', 'bge-small-en');
     expect(result.data[0].embedding).toEqual([0.1, 0.2, 0.3, 0.4]);
     expect(result.model).toBe('bge-small-en');
+  });
+
+  it('does not send tenant overrides or call unsupported embeddings with a managed key', async () => {
+    const managed = new HttpClient({
+      baseUrl: 'http://test-server:3000',
+      apiKey: 'wld_live_test',
+      headers: { 'X-RapidAPI-User': 'legacy-tenant' },
+      maxRetries: 0,
+    });
+    mockFetch.mockResolvedValueOnce(mockJsonResponse({ object: 'list', data: [] }));
+    await managed.listModels();
+    const headers = mockFetch.mock.calls.at(-1)?.[1]?.headers as Record<string, string>;
+    expect(Object.keys(headers).some((name) => name.toLowerCase() === 'x-rapidapi-user')).toBe(false);
+    await expect(managed.embeddings('text', 'model')).rejects.toThrow('not available');
+    await expect(managed.embeddings('text', 'model')).rejects.toMatchObject({ code: 403 });
+    expect(mockFetch).toHaveBeenCalledOnce();
   });
 
   it('ragUpload() returns upload confirmation', async () => {
@@ -593,5 +633,41 @@ describe('factCheck relevance', () => {
 
     expect(result.relevance).toBeUndefined();
     expect(result.relevance_warning).toMatch(/embeddings unavailable/);
+  });
+});
+
+describe('Retry-After', () => {
+  const mockFetch = vi.fn<typeof fetch>();
+  let client: HttpClient;
+  const rateLimited = (retryAfter: string) =>
+    new Response(JSON.stringify({ error: { message: 'quota' } }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json', 'Retry-After': retryAfter },
+    });
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', mockFetch);
+    mockFetch.mockReset();
+    client = new HttpClient({ baseUrl: 'http://test-server:3000', maxRetries: 3, retryBackoffMs: 1 });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('throws the 429 at once when Retry-After is beyond 30 s (a quota window)', async () => {
+    mockFetch.mockResolvedValue(rateLimited('3600'));
+    const err = await client.listModels().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RateLimitError);
+    expect((err as RateLimitError).retryAfter).toBe(3600);
+    expect(mockFetch).toHaveBeenCalledOnce();
+  });
+
+  it('waits for a short Retry-After, then retries', async () => {
+    mockFetch
+      .mockResolvedValueOnce(rateLimited('0.01'))
+      .mockResolvedValueOnce(mockJsonResponse({ object: 'list', data: [] }));
+    await client.listModels();
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });

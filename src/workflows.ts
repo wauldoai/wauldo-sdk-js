@@ -24,14 +24,16 @@
  * ```
  */
 
-import { _boundedRead, HttpError, MAX_RESPONSE_SIZE } from "./agents.js";
+import { _boundedRead, MAX_RESPONSE_SIZE } from "./agents.js";
+import { httpErrorFromResponse } from "./errors.js";
+import { addLegacyTenantHeader } from "./auth.js";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
 export interface WorkflowsClientConfig {
   baseUrl: string;
   apiKey?: string;
-  /** Tenant identifier forwarded via x-rapidapi-user header. */
+  /** Legacy tenant override; ignored for account-bound wld_live_ client keys. */
   tenant?: string;
   /** Per-request timeout in ms. Default 120_000. */
   timeoutMs?: number;
@@ -116,7 +118,7 @@ export class WorkflowsClient {
   private headers(): Record<string, string> {
     const h: Record<string, string> = { "Content-Type": "application/json" };
     if (this.config.apiKey) h["Authorization"] = `Bearer ${this.config.apiKey}`;
-    if (this.config.tenant) h["x-rapidapi-user"] = this.config.tenant;
+    addLegacyTenantHeader(h, this.config.apiKey, this.config.tenant);
     return h;
   }
 
@@ -143,7 +145,7 @@ export class WorkflowsClient {
       const bytes = await _boundedRead(resp, MAX_RESPONSE_SIZE);
       const text = new TextDecoder().decode(bytes);
       if (!resp.ok) {
-        throw new HttpError(resp.status, resp.statusText, text);
+        throw httpErrorFromResponse(resp, text);
       }
       return text ? (JSON.parse(text) as T) : null;
     } finally {

@@ -7,7 +7,8 @@
 import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { Conversation } from './conversation.js';
-import { ServerError, ValidationError } from './errors.js';
+import { isManagedClientKey } from './auth.js';
+import { ServerError, ValidationError, httpErrorFromResponse } from './errors.js';
 import type {
   ChatRequest,
   ChatResponse,
@@ -25,6 +26,7 @@ import type {
   SourceChunk,
   UploadFileOptions,
   UploadFileResponse,
+  UsageResponse,
   VerifyCitationResponse,
 } from './http_types.js';
 import { fetchWithRetry, type RetryConfig } from './retry_fetch.js';
@@ -111,15 +113,22 @@ function checkUploadSize(size: number): void {
 
 export class HttpClient {
   private retryConfig: RetryConfig;
+  private readonly managedClientKey: boolean;
 
   constructor(config: HttpClientConfig = {}) {
     const baseUrl = (config.baseUrl ?? 'http://localhost:3000').replace(/\/$/, '');
+    this.managedClientKey = isManagedClientKey(config.apiKey);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (config.apiKey) {
       headers['Authorization'] = `Bearer ${config.apiKey}`;
     }
     if (config.headers) {
       Object.assign(headers, config.headers);
+    }
+    if (this.managedClientKey) {
+      for (const name of Object.keys(headers)) {
+        if (name.toLowerCase() === 'x-rapidapi-user') delete headers[name];
+      }
     }
     this.retryConfig = {
       baseUrl,
@@ -140,6 +149,15 @@ export class HttpClient {
   async listModels(): Promise<ModelList> {
     const data = await fetchWithRetry<ModelList>(this.retryConfig, 'GET', '/v1/models');
     return validateResponse<ModelList>(data, 'ModelList');
+  }
+
+  /**
+   * GET /v1/usage — The calling account's requests this month (and today on
+   * a no-cost plan). Needs a Wauldo Studio API key (`wld_live_`).
+   */
+  async getUsage(): Promise<UsageResponse> {
+    const data = await fetchWithRetry<UsageResponse>(this.retryConfig, 'GET', '/v1/usage');
+    return validateResponse<UsageResponse>(data, 'UsageResponse');
   }
 
   /**
@@ -198,9 +216,7 @@ export class HttpClient {
     }
     if (!resp.ok) {
       const body = await resp.text();
-      let message = body;
-      try { const j = JSON.parse(body); if (j?.error?.message) message = j.error.message; } catch { /* not JSON: keep the raw body */ }
-      const err = new ServerError(`HTTP ${resp.status}: ${message}`, resp.status);
+      const err = httpErrorFromResponse(resp, body);
       cfg.onError?.(err);
       throw err;
     }
@@ -211,6 +227,9 @@ export class HttpClient {
 
   /** POST /v1/embeddings — Generate text embeddings */
   async embeddings(input: string | string[], model: string): Promise<EmbeddingResponse> {
+    if (this.managedClientKey) {
+      throw new ServerError('POST /v1/embeddings is not available to managed client keys', 403);
+    }
     const data = await fetchWithRetry<EmbeddingResponse>(
       this.retryConfig, 'POST', '/v1/embeddings', { input, model },
     );
@@ -324,11 +343,11 @@ export class HttpClient {
    * POST /v1/fact-check — Verify text claims against source context.
    *
    * Guard is a hallucination firewall: checks whether LLM output is supported
-   * by source documents. Blocks wrong answers before they reach users.
+   * by source documents, and flags the claims the sources do not support.
    *
    * @param text - The LLM-generated text to verify
    * @param sourceContext - The ground-truth source document(s)
-   * @param mode - "lexical" (<1ms), "hybrid" (~50ms), or "semantic" (~500ms)
+   * @param mode - "lexical" (default, fastest: accepts a claim on its wording; a meaning check can still reject it), "hybrid" or "semantic" (also accept on meaning)
    * @param options - Optional per-request overrides
    *
    * @example

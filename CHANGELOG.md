@@ -2,6 +2,29 @@
 
 All notable changes to the Wauldo TypeScript SDK.
 
+## [0.20.0] - 2026-12-05
+
+### Added
+- `TaskErrorCode` and `TASK_ERROR_CODES` know `input_too_large`: a failed task whose input every model refused as too large. Shorten the prompt or use fewer or smaller documents; retrying it unchanged fails again.
+- `HttpClient.getUsage()` (`GET /v1/usage`), returning `UsageResponse` (exported type): the account's requests this month and, on the free plans, today. For a Wauldo Studio API key (`wld_live_`). `MockHttpClient.getUsage()` mirrors it.
+- `RateLimitError`, exported from `wauldo`, for the final HTTP 429 across `HttpClient`, `AgentsClient`, `MemoryClient`, `WorkflowsClient` and `HistoryClient`. It remains an `HttpError` and exposes `retryAfter`, `limit`, `remaining` and `resetAt` when the response provides them.
+- Quota 429 responses expose `details.reset_at_unix` alongside the existing human-readable `details.reset_at`; `RateLimitError.resetAt` reads the Unix timestamp.
+- `HttpError` is exported at the package root and retains its HTTP status, status text and response body across HTTP clients.
+
+### Changed
+- Quickstart now starts with a direct API key from Wauldo Studio; RapidAPI remains documented as a legacy `HttpClient` option.
+
+### Deprecated
+- `AgentClient.reason()`: the MCP server has no reasoning tool (`reason_tree_of_thought`), so every call failed with a server error. It now validates its arguments and throws `ToolNotFoundError` (`toolName: 'reason_tree_of_thought'`) without calling the server, and carries `@deprecated`. Removed in the next major version; ask a model through `HttpClient.chat()` instead.
+
+### Fixed
+- `HttpClient`: a `Retry-After` longer than 30 s (a daily quota answers with the hours left until it resets) throws the `RateLimitError` at once instead of sleeping through it inside the call; `retryAfter` says when to come back. Shorter waits are still honoured.
+- Doc comment of `TaskVerification.support_score`: the score rises with the share of claims the sources support (0 when none are, up to 1 when all are); depending on the verification path it is that share or a stricter function of it, and it is capped when the verdict is downgraded.
+
+### Documentation
+- `TaskVerification.verification_retries`: always 0, kept for compatibility; the verification never starts a new run of the agent.
+- `"INSUFFICIENT_CLAIMS"` in `Verdict`: the answer states nothing that can be checked (empty, only greetings, opinions or code, or a statement that the sources do not cover the question); it used to say "too short or empty". The server no longer lists such sentences as claims.
+
 ## [0.19.0] - 2026-11-23
 
 ### Added
