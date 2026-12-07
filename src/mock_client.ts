@@ -153,7 +153,8 @@ export class MockHttpClient {
     const items = Array.isArray(input) ? input : [input];
     return {
       data: items.map((_, i) => ({ embedding: [0.1, 0.2, 0.3], index: i })),
-      model,
+      // Like the server: names what computed the vectors, not the requested model.
+      model: 'wauldo-lexical-hash-v1',
       usage: { prompt_tokens: 5, total_tokens: 5 },
     };
   }

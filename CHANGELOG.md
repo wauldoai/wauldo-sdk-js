@@ -4,6 +4,18 @@ All notable changes to the Wauldo TypeScript SDK.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-07
+
+### Added
+- `DocumentQuality.issues?: string[]`: extraction defects the server found in an uploaded file's text, `fragmented` (words broken into single letters) or `garbled` (characters lost or misread). `[]` means none was found; absent, from a server that predates the field, means unknown, never "no defect".
+
+### Changed
+- `DocumentQuality.label` is documented as the server now computes it: `low` when `issues` names a defect, `high` otherwise (`medium` only from an older server). `score` describes the shape of the text, not extraction fidelity.
+
+### Fixed
+- `orchestrateParallel` reads the event stream `/v1/orchestrator/parallel` answers and returns the run's output; it used to parse that stream as one JSON document and fail on every call. A failed run or a stream cut before its result throws `ServerError`.
+- `MockHttpClient.embeddings` reports `model: 'wauldo-lexical-hash-v1'`, like the server, instead of echoing the requested model.
+
 ## [0.21.0] - 2026-12-07
 
 ### Added

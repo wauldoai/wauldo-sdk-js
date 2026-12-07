@@ -31,7 +31,7 @@ import type {
   VerifyCitationResponse,
 } from './http_types.js';
 import { fetchWithRetry, type RetryConfig } from './retry_fetch.js';
-import { parseSSEStream } from './sse_parser.js';
+import { parseSSEStream, readFinalTransition } from './sse_parser.js';
 
 /** Validate that a parsed response is non-null before returning it. */
 function validateResponse<T>(data: unknown, typeName: string): T {
@@ -486,11 +486,42 @@ export class HttpClient {
     return validateResponse<OrchestratorResponse>(data, 'OrchestratorResponse');
   }
 
-  /** POST /v1/orchestrator/parallel — Run all 4 specialists in parallel */
-  async orchestrateParallel(prompt: string): Promise<OrchestratorResponse> {
-    const data = await fetchWithRetry<OrchestratorResponse>(
-      this.retryConfig, 'POST', '/v1/orchestrator/parallel', { prompt },
-    );
-    return validateResponse<OrchestratorResponse>(data, 'OrchestratorResponse');
+  /**
+   * POST /v1/orchestrator/parallel — Run all 4 specialists in parallel.
+   *
+   * The route answers a stream of state transitions (SSE): this reads it to
+   * its terminal event and returns the run's output. Throws `ServerError`
+   * when the run fails or the stream is cut before its result.
+   *
+   * The whole stream is bounded by `options.timeoutMs`, else by the client's
+   * `timeoutMs` or 5 minutes, whichever is longer: four specialists and their
+   * synthesis can take longer than an ordinary request.
+   */
+  async orchestrateParallel(prompt: string, options?: RequestOptions): Promise<OrchestratorResponse> {
+    const cfg = this.retryConfig;
+    const effectiveTimeout = options?.timeoutMs ?? Math.max(cfg.timeoutMs, 300_000);
+    cfg.onRequest?.('POST', '/v1/orchestrator/parallel');
+    const start = Date.now();
+    let resp: Response;
+    try {
+      resp = await fetch(`${cfg.baseUrl}/v1/orchestrator/parallel`, {
+        method: 'POST',
+        headers: { ...cfg.headers },
+        body: JSON.stringify({ prompt }),
+        signal: AbortSignal.timeout(effectiveTimeout),
+      });
+    } catch (err) {
+      if (err instanceof Error) cfg.onError?.(err);
+      throw err;
+    }
+    if (!resp.ok) {
+      const body = await resp.text();
+      const err = httpErrorFromResponse(resp, body);
+      cfg.onError?.(err);
+      throw err;
+    }
+    cfg.onResponse?.(resp.status, Date.now() - start);
+    if (!resp.body) throw new ServerError('No response body for streaming', 0);
+    return { final_output: await readFinalTransition(resp.body) };
   }
 }

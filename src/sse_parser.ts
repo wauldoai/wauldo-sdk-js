@@ -75,3 +75,55 @@ export async function* parseSSEStream(
     reader.releaseLock();
   }
 }
+
+/** Yield the payload of each `data:` line of an SSE body, up to `[DONE]` or its end. */
+export async function* parseSSEData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const payload = trimmed.slice(5).trimStart();
+        if (payload === '[DONE]') return;
+        yield payload;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/**
+ * Read an orchestrator stream of state transitions to its terminal event and
+ * return the run's output (`Done`). Throws `ServerError` on the terminal
+ * `Error` event, and when the stream ends without either: a cut stream is an
+ * error, not an empty result.
+ */
+export async function readFinalTransition(body: ReadableStream<Uint8Array>): Promise<string> {
+  for await (const payload of parseSSEData(body)) {
+    let event: unknown;
+    try {
+      event = JSON.parse(payload);
+    } catch (e) {
+      console.warn('[wauldo] Malformed SSE event skipped:', String(e).slice(0, 100));
+      continue;
+    }
+    if (typeof event !== 'object' || event === null || Array.isArray(event)) continue;
+    const transition = event as Record<string, unknown>;
+    const output = typeof transition['raw_output'] === 'string' ? transition['raw_output'] : '';
+    if (transition['state_name'] === 'Done') return output;
+    if (transition['state_name'] === 'Error') {
+      const condition = typeof transition['condition'] === 'string' ? transition['condition'] : '';
+      throw new ServerError(output || condition || 'The orchestrator run failed', undefined, event);
+    }
+  }
+  throw new ServerError('The orchestrator stream ended before its result arrived');
+}

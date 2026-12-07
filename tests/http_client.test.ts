@@ -432,6 +432,7 @@ describe('HttpClient mock tests', () => {
       quality: {
         score: 0.8, label: 'high', word_count: 120,
         line_density: 0.9, avg_line_length: 40, paragraph_count: 4,
+        issues: [],
       },
     };
     mockFetch.mockResolvedValueOnce(mockJsonResponse(uploadResp));
@@ -441,6 +442,7 @@ describe('HttpClient mock tests', () => {
     try {
       const result = await client.uploadFile(path, { title: 'Q3 Contract', piiPolicy: 'keep' });
       expect(result.quality?.label).toBe('high');
+      expect(result.quality?.issues).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

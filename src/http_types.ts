@@ -126,16 +126,36 @@ export interface RagUploadResponse {
   chunks_count: number;
 }
 
-/** Quality of the text extracted from an uploaded file (absent for images). */
+/**
+ * Quality of the text extracted from an uploaded file (absent for images).
+ * Two separate readings: `issues` names extraction defects found in the text,
+ * while `score` and the measurements under it describe the shape of the text,
+ * not how faithful the extraction is.
+ */
 export interface DocumentQuality {
-  /** Composite score, 0-1. */
+  /**
+   * Shape of the text, 0-1 (line density, line length, words per line,
+   * paragraphs). Not a measure of extraction fidelity: a clean CSV or a short
+   * note scores low, a damaged text can score high.
+   */
   score: number;
-  /** `high`, `medium` or `low`. */
+  /**
+   * `low` when `issues` names a defect, `high` otherwise. A server that
+   * predates `issues` cut it from `score` and may also send `medium`.
+   */
   label: string;
   word_count: number;
   line_density: number;
   avg_line_length: number;
   paragraph_count: number;
+  /**
+   * Extraction defects found in the text: `fragmented` (words broken into
+   * single letters), `garbled` (characters lost or misread). `[]` means none
+   * of these was found, not that the extraction is faithful. Absent (an older
+   * server, or a score recorded before defects were named) means unknown,
+   * never "no defect".
+   */
+  issues?: string[];
 }
 
 /** Response of `uploadFile` (POST /v1/upload-file). */
