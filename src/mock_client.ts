@@ -3,6 +3,7 @@
  */
 
 import { Conversation } from './conversation.js';
+import { checkDocumentIds } from './http_client.js';
 import type {
   ChatRequest,
   ChatResponse,
@@ -13,6 +14,7 @@ import type {
   ModelInfo,
   ModelList,
   UsageResponse,
+  OrgUsageResponse,
   OrchestratorResponse,
   RagQueryResponse,
   RagUploadResponse,
@@ -114,6 +116,20 @@ export class MockHttpClient {
     };
   }
 
+  /** A mocked organization report: one member account that has sent no request. */
+  async getOrgUsage(orgId?: string): Promise<OrgUsageResponse> {
+    this.record('getOrgUsage', orgId);
+    return {
+      org_id: orgId ?? 'org-mock',
+      org_name: 'Mock Org',
+      tier: 'free',
+      period_start: '2026-01-01T00:00:00Z',
+      period_end: '2026-02-01T00:00:00Z',
+      total_used: 0,
+      accounts: [{ account_id: 'acct-mock', used: 0 }],
+    };
+  }
+
   async chat(request: ChatRequest, _options?: RequestOptions): Promise<ChatResponse> {
     this.record('chat', request);
     return this.chatResponse;
@@ -149,8 +165,9 @@ export class MockHttpClient {
 
   async ragQuery(
     query: string, topK = 5,
-    options?: { debug?: boolean; qualityMode?: string },
+    options?: { debug?: boolean; qualityMode?: string; documentIds?: string[] },
   ): Promise<RagQueryResponse> {
+    if (options?.documentIds !== undefined) checkDocumentIds(options.documentIds);
     this.record('ragQuery', query, topK, options);
     return { answer: `Mock answer for: ${query}`, sources: [] };
   }

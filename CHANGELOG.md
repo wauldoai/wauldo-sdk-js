@@ -2,6 +2,14 @@
 
 All notable changes to the Wauldo TypeScript SDK.
 
+## [Unreleased]
+
+## [0.21.0] - 2026-12-07
+
+### Added
+- `ragQuery(query, topK, { documentIds })`: ask only these documents (at most 100, `MAX_DOCUMENT_IDS`); `RagAuditInfo.document_ids` echoes them, absent from a server that predates the filter (it searched every document). An empty list throws `ValidationError`.
+- `HttpClient.getOrgUsage(orgId?)` (`GET /v1/org/usage`), returning `OrgUsageResponse` and `OrgAccountUsage` (exported types): this month's requests of each account of an organization (`total_used`, `accounts[].used`). With a member account's Wauldo Studio API key, leave `orgId` unset; the API operator's admin credential passes it. `MockHttpClient.getOrgUsage()` mirrors it.
+
 ## [0.20.0] - 2026-12-05
 
 ### Added

@@ -27,6 +27,7 @@ import type {
   UploadFileOptions,
   UploadFileResponse,
   UsageResponse,
+  OrgUsageResponse,
   VerifyCitationResponse,
 } from './http_types.js';
 import { fetchWithRetry, type RetryConfig } from './retry_fetch.js';
@@ -46,6 +47,28 @@ function validateResponse<T>(data: unknown, typeName: string): T {
  * hundred bytes smaller; `uploadFile` refuses a larger request before sending.
  */
 export const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+
+/** Most documents one question may name. */
+export const MAX_DOCUMENT_IDS = 100;
+
+/**
+ * `documentIds` as sent. An empty list is refused rather than read as "every
+ * document": leave it out for that.
+ */
+export function checkDocumentIds(ids: unknown): string[] {
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
+    throw new ValidationError('documentIds must be a list of document ids', 'documentIds');
+  }
+  if (ids.length === 0) {
+    throw new ValidationError('documentIds is empty: leave it out to ask every document', 'documentIds');
+  }
+  if (ids.length > MAX_DOCUMENT_IDS) {
+    throw new ValidationError(
+      `documentIds names ${ids.length} documents, at most ${MAX_DOCUMENT_IDS}`, 'documentIds',
+    );
+  }
+  return ids as string[];
+}
 
 /** `piiPolicy` as sent: `undefined` when unset, a ValidationError when unknown. */
 function checkPiiPolicy(policy: unknown): 'redact' | 'keep' | undefined {
@@ -158,6 +181,20 @@ export class HttpClient {
   async getUsage(): Promise<UsageResponse> {
     const data = await fetchWithRetry<UsageResponse>(this.retryConfig, 'GET', '/v1/usage');
     return validateResponse<UsageResponse>(data, 'UsageResponse');
+  }
+
+  /**
+   * GET /v1/org/usage — This month's requests of each account of an
+   * organization. With a member account's Wauldo Studio API key (`wld_live_`),
+   * leave `orgId` unset: the server reads that account's organization. The API
+   * operator's admin credential passes `orgId` (HTTP 400 without it). Any other
+   * credential, or another organization's `orgId`, gets HTTP 403.
+   */
+  async getOrgUsage(orgId?: string): Promise<OrgUsageResponse> {
+    const path =
+      orgId === undefined ? '/v1/org/usage' : `/v1/org/usage?org_id=${encodeURIComponent(orgId)}`;
+    const data = await fetchWithRetry<OrgUsageResponse>(this.retryConfig, 'GET', path);
+    return validateResponse<OrgUsageResponse>(data, 'OrgUsageResponse');
   }
 
   /**
@@ -290,15 +327,23 @@ export class HttpClient {
     return validateResponse<UploadFileResponse>(resp, 'UploadFileResponse');
   }
 
-  /** POST /v1/query — Query RAG knowledge base */
+  /**
+   * POST /v1/query — Query RAG knowledge base.
+   *
+   * `documentIds` asks only these documents (the ids `ragUpload` and
+   * `uploadFile` return, at most 100); unset, every document is. The answer's
+   * `audit.document_ids` echoes them: a server that predates the filter
+   * echoes nothing and searched every document.
+   */
   async ragQuery(
     query: string,
     topK = 5,
-    options?: { debug?: boolean; qualityMode?: string },
+    options?: { debug?: boolean; qualityMode?: string; documentIds?: string[] },
   ): Promise<RagQueryResponse> {
     const body: Record<string, unknown> = { query, top_k: topK };
     if (options?.debug) body.debug = true;
     if (options?.qualityMode) body.quality_mode = options.qualityMode;
+    if (options?.documentIds !== undefined) body.document_ids = checkDocumentIds(options.documentIds);
     const data = await fetchWithRetry<RagQueryResponse>(
       this.retryConfig, 'POST', '/v1/query', body,
     );

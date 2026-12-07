@@ -81,6 +81,26 @@ export interface UsageResponse {
   daily_reset_at: string;
 }
 
+/** One member account's requests this month (the counter its quota is enforced on). */
+export interface OrgAccountUsage {
+  account_id: string;
+  used: number;
+}
+
+/**
+ * Response from GET /v1/org/usage: this month's requests of each account of an
+ * organization. `tier` is the organization's label, not its accounts' plans.
+ */
+export interface OrgUsageResponse {
+  org_id: string;
+  org_name: string;
+  tier: string;
+  period_start: string;
+  period_end: string;
+  total_used: number;
+  accounts: OrgAccountUsage[];
+}
+
 // ── Embeddings ──────────────────────────────────────────────────────────
 
 export interface EmbeddingData {
@@ -153,6 +173,11 @@ export interface RagAuditInfo {
   candidates_after_tenant?: number;
   candidates_after_score?: number;
   query_type?: string;
+  /**
+   * The documents the question was asked of (`documentIds`); absent when
+   * every document was, or when the server predates the filter.
+   */
+  document_ids?: string[];
 }
 
 export interface RagQueryResponse {

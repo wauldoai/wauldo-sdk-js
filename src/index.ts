@@ -12,7 +12,7 @@
 export { AgentClient } from './client.js';
 
 // HTTP Client
-export { HttpClient, MAX_UPLOAD_FILE_BYTES } from './http_client.js';
+export { HttpClient, MAX_DOCUMENT_IDS, MAX_UPLOAD_FILE_BYTES } from './http_client.js';
 
 // Conversation helper
 export { Conversation } from './conversation.js';
@@ -66,6 +66,8 @@ export type {
   ModelInfo,
   ModelList,
   UsageResponse,
+  OrgUsageResponse,
+  OrgAccountUsage,
   EmbeddingData,
   EmbeddingUsage,
   EmbeddingResponse,

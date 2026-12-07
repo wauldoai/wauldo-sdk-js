@@ -6,6 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { MockHttpClient } from '../src/mock_client.js';
 
 describe('MockHttpClient', () => {
+  it('ragQuery() checks documentIds as the client does', async () => {
+    const mock = new MockHttpClient();
+    await expect(mock.ragQuery('q', 5, { documentIds: [] })).rejects.toThrow('documentIds');
+    await expect(mock.ragQuery('q', 5, { documentIds: ['t::a'] })).resolves.toBeDefined();
+  });
+
   it('has conversation() method', () => {
     const mock = new MockHttpClient();
     const conv = mock.conversation({ system: 'You are helpful' });

@@ -15,6 +15,7 @@ import type {
   EmbeddingResponse,
   ModelList,
   UsageResponse,
+  OrgUsageResponse,
   OrchestratorResponse,
   RagQueryResponse,
   RagUploadResponse,
@@ -310,6 +311,46 @@ describe('HttpClient mock tests', () => {
     expect((init as RequestInit | undefined)?.method).toBe('GET');
   });
 
+  it('getOrgUsage() reads the member org from GET /v1/org/usage, with no org_id', async () => {
+    const report: OrgUsageResponse = {
+      org_id: 'acme',
+      org_name: 'Acme',
+      tier: 'pro',
+      period_start: '2026-12-01T00:00:00Z',
+      period_end: '2027-01-01T00:00:00Z',
+      total_used: 15,
+      accounts: [
+        { account_id: 'acct-a', used: 12 },
+        { account_id: 'acct-b', used: 3 },
+      ],
+    };
+    mockFetch.mockResolvedValueOnce(mockJsonResponse(report));
+
+    const usage = await client.getOrgUsage();
+    expect(usage).toEqual(report);
+    const [url, init] = mockFetch.mock.calls.at(-1) ?? [];
+    expect(String(url)).toMatch(/\/v1\/org\/usage$/);
+    expect((init as RequestInit | undefined)?.method).toBe('GET');
+  });
+
+  it('getOrgUsage(orgId) encodes the org_id an administrator names', async () => {
+    mockFetch.mockResolvedValueOnce(
+      mockJsonResponse({
+        org_id: 'acme corp&x=1',
+        org_name: 'Acme',
+        tier: 'free',
+        period_start: 'a',
+        period_end: 'b',
+        total_used: 0,
+        accounts: [],
+      }),
+    );
+
+    await client.getOrgUsage('acme corp&x=1');
+    const [url] = mockFetch.mock.calls.at(-1) ?? [];
+    expect(String(url)).toMatch(/\/v1\/org\/usage\?org_id=acme%20corp%26x%3D1$/);
+  });
+
   it('embeddings() returns embedding vectors', async () => {
     const embResp: EmbeddingResponse = {
       data: [{ embedding: [0.1, 0.2, 0.3, 0.4], index: 0 }],
@@ -471,6 +512,34 @@ describe('HttpClient mock tests', () => {
     expect(result.answer).toBe('The answer is 42');
     expect(result.sources).toHaveLength(1);
     expect(result.sources[0].score).toBeCloseTo(0.91);
+    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    expect(sent).not.toHaveProperty('document_ids');
+  });
+
+  it('ragQuery() sends documentIds and reads the echo', async () => {
+    const queryResp: RagQueryResponse = {
+      answer: 'a',
+      sources: [],
+      audit: {
+        confidence: 0.9, retrieval_path: 'hybrid', sources_evaluated: 1, sources_used: 1,
+        best_score: 0.9, grounded: true, confidence_label: 'high', model: 'm', latency_ms: 5,
+        document_ids: ['t::a'],
+      },
+    };
+    mockFetch.mockResolvedValueOnce(mockJsonResponse(queryResp));
+
+    const result = await client.ragQuery('q', 5, { documentIds: ['t::a'] });
+    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    expect(sent.document_ids).toEqual(['t::a']);
+    expect(result.audit?.document_ids).toEqual(['t::a']);
+  });
+
+  it('ragQuery() refuses bad documentIds before sending', async () => {
+    const many = Array.from({ length: 101 }, (_, i) => `t::${i}`);
+    for (const documentIds of [[], many, 't::a' as unknown as string[]]) {
+      await expect(client.ragQuery('q', 5, { documentIds })).rejects.toThrow('documentIds');
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('throws on HTTP 500 error', async () => {
