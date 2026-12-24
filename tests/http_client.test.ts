@@ -12,7 +12,6 @@ import { MockHttpClient } from '../src/mock_client.js';
 import { checkFilters, checkTags } from '../src/rag_filters.js';
 import { RateLimitError } from '../src/errors.js';
 import type {
-  ChatMessage,
   ChatRequest,
   ChatResponse,
   EmbeddingResponse,
@@ -119,7 +118,7 @@ describe('ChatResponse parsing', () => {
       },
     };
     expect(raw.id).toBe('chatcmpl-123');
-    expect(raw.choices[0].message.content).toBe('Hello!');
+    expect(raw.choices[0]!.message.content).toBe('Hello!');
     expect(raw.usage.total_tokens).toBe(15);
   });
 });
@@ -134,7 +133,7 @@ describe('ModelList parsing', () => {
       ],
     };
     expect(raw.data).toHaveLength(2);
-    expect(raw.data[0].id).toBe('qwen2.5:7b');
+    expect(raw.data[0]!.id).toBe('qwen2.5:7b');
   });
 });
 
@@ -145,7 +144,7 @@ describe('EmbeddingResponse parsing', () => {
       model: 'bge-small-en',
       usage: { prompt_tokens: 5, total_tokens: 5 },
     };
-    expect(raw.data[0].embedding).toHaveLength(3);
+    expect(raw.data[0]!.embedding).toHaveLength(3);
     expect(raw.model).toBe('bge-small-en');
   });
 });
@@ -163,7 +162,7 @@ describe('RAG types', () => {
       sources: [{ document_id: 'doc-1', content: 'Rust...', score: 0.95 }],
     };
     expect(raw.answer).toBe('Rust is a systems language');
-    expect(raw.sources[0].score).toBeCloseTo(0.95);
+    expect(raw.sources[0]!.score).toBeCloseTo(0.95);
   });
 });
 
@@ -189,7 +188,7 @@ describe('JSON round-trip', () => {
     const parsed = JSON.parse(json) as ChatRequest;
     expect(parsed.model).toBe('model-1');
     expect(parsed.temperature).toBe(0.5);
-    expect(parsed.messages[0].content).toBe('test');
+    expect(parsed.messages[0]!.content).toBe('test');
   });
 });
 
@@ -256,7 +255,7 @@ describe('HttpClient mock tests', () => {
     });
 
     expect(result.id).toBe('cmpl-mock-1');
-    expect(result.choices[0].message.content).toBe('Hello from mock!');
+    expect(result.choices[0]!.message.content).toBe('Hello from mock!');
     expect(result.usage.total_tokens).toBe(12);
     expect(mockFetch).toHaveBeenCalledOnce();
   });
@@ -290,8 +289,8 @@ describe('HttpClient mock tests', () => {
 
     const result = await client.listModels();
     expect(result.data).toHaveLength(2);
-    expect(result.data[0].id).toBe('model-a');
-    expect(result.data[1].owned_by).toBe('ollama');
+    expect(result.data[0]!.id).toBe('model-a');
+    expect(result.data[1]!.owned_by).toBe('ollama');
   });
 
   it('getUsage() reads the account report from GET /v1/usage', async () => {
@@ -365,7 +364,7 @@ describe('HttpClient mock tests', () => {
     mockFetch.mockResolvedValueOnce(mockJsonResponse(embResp));
 
     const result = await client.embeddings('test input', 'bge-small-en');
-    expect(result.data[0].embedding).toEqual([0.1, 0.2, 0.3, 0.4]);
+    expect(result.data[0]!.embedding).toEqual([0.1, 0.2, 0.3, 0.4]);
     expect(result.model).toBe('bge-small-en');
   });
 
@@ -518,8 +517,8 @@ describe('HttpClient mock tests', () => {
     const result = await client.ragQuery('What is the answer?', 3);
     expect(result.answer).toBe('The answer is 42');
     expect(result.sources).toHaveLength(1);
-    expect(result.sources[0].score).toBeCloseTo(0.91);
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    expect(result.sources[0]!.score).toBeCloseTo(0.91);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent).not.toHaveProperty('document_ids');
   });
 
@@ -536,7 +535,7 @@ describe('HttpClient mock tests', () => {
     mockFetch.mockResolvedValueOnce(mockJsonResponse(queryResp));
 
     const result = await client.ragQuery('q', 5, { documentIds: ['t::a'] });
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent.document_ids).toEqual(['t::a']);
     expect(result.audit?.document_ids).toEqual(['t::a']);
     expect(result.audit?.degraded).toBeUndefined();
@@ -580,7 +579,7 @@ describe('HttpClient mock tests', () => {
     ];
 
     const result = await client.ragQuery('And Pro?', 5, { messages });
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent.messages).toEqual(messages);
     expect(result.audit?.standalone_query).toBe('How much is the Pro plan?');
   });
@@ -613,7 +612,7 @@ describe('HttpClient mock tests', () => {
     const result = await client.ragQuery('q', 5, {
       filters: { tags: ['RH'], indexed_from: '2026-12-01', indexed_before: new Date('2026-12-20T09:00:00Z') },
     });
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent.filters).toEqual({
       tags: ['RH'], indexed_from: '2026-12-01', indexed_before: '2026-12-20T09:00:00.000Z',
     });
@@ -638,7 +637,7 @@ describe('HttpClient mock tests', () => {
       .mockResolvedValueOnce(mockJsonResponse({ document_id: 'd', chunks_count: 1 }))
       .mockResolvedValueOnce(mockJsonResponse({ document_id: 'd', chunks_count: 1 }));
     await client.ragUpload('text', undefined, { tags: ['rh', 'contrat'] });
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent.metadata).toEqual({ tags: ['rh', 'contrat'] });
     await client.uploadFile(new TextEncoder().encode('hello'), { filename: 'n.txt', tags: ['rh', 'contrat'] });
     const form = mockFetch.mock.calls.at(-1)?.[1]?.body as FormData;
@@ -651,10 +650,10 @@ describe('HttpClient mock tests', () => {
     const reply = () => mockJsonResponse({ document_id: 'd', chunks_count: 1 });
     mockFetch.mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply());
     await client.ragUpload('text', undefined, { sourceUrl: 'https://example.com/refunds' });
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent.metadata).toEqual({ source_url: 'https://example.com/refunds' });
     await client.ragUpload('text', undefined, { sourceUrl: '  ' });
-    expect(JSON.parse(mockFetch.mock.calls[1][1]?.body as string)).not.toHaveProperty('metadata');
+    expect(JSON.parse(mockFetch.mock.calls[1]![1]?.body as string)).not.toHaveProperty('metadata');
   });
 
   it('checkTags() counts a tag as the server does, after NFC', () => {
@@ -668,7 +667,7 @@ describe('HttpClient mock tests', () => {
   it('ragQuery() leaves an empty conversation out', async () => {
     mockFetch.mockResolvedValueOnce(mockJsonResponse({ answer: 'a', sources: [] }));
     await client.ragQuery('q', 5, { messages: [] });
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent).not.toHaveProperty('messages');
   });
 
@@ -810,7 +809,7 @@ describe('factCheck relevance', () => {
       relevanceMode: 'fast',
     });
 
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent.query).toBe('What year was Rust released?');
     expect(sent.relevance_mode).toBe('fast');
     expect(result.relevance?.verdict).toBe('relevant');
@@ -824,7 +823,7 @@ describe('factCheck relevance', () => {
 
     const result = await client.factCheck('claim', 'context');
 
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent).not.toHaveProperty('query');
     expect(sent).not.toHaveProperty('relevance_mode');
     expect(result.relevance).toBeUndefined();

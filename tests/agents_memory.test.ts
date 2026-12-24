@@ -6,7 +6,7 @@
  * a stubbed response so we can assert on URL, headers, body shape.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentsClient, HttpError } from "../src/agents";
 import { MemoryClient } from "../src/memory";
@@ -106,11 +106,11 @@ describe("AgentsClient", () => {
       preset: "general_task",
     });
     expect(out.id).toBe("a1");
-    expect(captured[0].url).toBe(`${baseUrl}/v1/agents`);
-    expect(captured[0].method).toBe("POST");
-    expect(captured[0].headers["authorization"]).toBe("Bearer k");
-    expect(captured[0].headers["x-rapidapi-user"]).toBe("t");
-    const body = captured[0].body as Record<string, unknown>;
+    expect(captured[0]!.url).toBe(`${baseUrl}/v1/agents`);
+    expect(captured[0]!.method).toBe("POST");
+    expect(captured[0]!.headers["authorization"]).toBe("Bearer k");
+    expect(captured[0]!.headers["x-rapidapi-user"]).toBe("t");
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.name).toBe("bot");
     expect(body.preset).toBe("general_task");
   });
@@ -119,7 +119,7 @@ describe("AgentsClient", () => {
     const captured = installFetchStub({ status: 201, body: { id: "a" } });
     const client = new AgentsClient({ baseUrl });
     await client.create({ name: "x", wauldoToml: "[agent]\n[model]" });
-    const body = captured[0].body as Record<string, unknown>;
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.agents_md).toBeUndefined();
     expect(body.mcp_json).toBeUndefined();
     expect(body.preset).toBeUndefined();
@@ -131,7 +131,7 @@ describe("AgentsClient", () => {
     });
     const client = new AgentsClient({ baseUrl });
     await client.list(10, 5);
-    expect(captured[0].url).toBe(`${baseUrl}/v1/agents?limit=10&offset=5`);
+    expect(captured[0]!.url).toBe(`${baseUrl}/v1/agents?limit=10&offset=5`);
   });
 
   it("get returns the agent", async () => {
@@ -145,8 +145,15 @@ describe("AgentsClient", () => {
     const captured = installFetchStub({ body: { id: "id1" } });
     const client = new AgentsClient({ baseUrl });
     await client.update("id1", { description: "new" });
-    expect(captured[0].method).toBe("PATCH");
-    expect(captured[0].body).toEqual({ description: "new" });
+    expect(captured[0]!.method).toBe("PATCH");
+    expect(captured[0]!.body).toEqual({ description: "new" });
+  });
+
+  it("update sends a new name", async () => {
+    const captured = installFetchStub({ body: { id: "id1", name: "new-name" } });
+    const client = new AgentsClient({ baseUrl });
+    await client.update("id1", { name: "new-name" });
+    expect(captured[0]!.body).toEqual({ name: "new-name" });
   });
 
   it("delete sends DELETE and returns void", async () => {
@@ -164,7 +171,7 @@ describe("AgentsClient", () => {
     const client = new AgentsClient({ baseUrl });
     const out = await client.run("bot", "Hello", "strict");
     expect(out.task_id).toBe("tk1");
-    const body = captured[0].body as Record<string, unknown>;
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.verification_mode).toBe("strict");
   });
 
@@ -175,7 +182,7 @@ describe("AgentsClient", () => {
     });
     const client = new AgentsClient({ baseUrl });
     await client.run("bot", "Hello", undefined, "hybrid");
-    const body = captured[0].body as Record<string, unknown>;
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.fact_check_mode).toBe("hybrid");
   });
 
@@ -186,7 +193,7 @@ describe("AgentsClient", () => {
     });
     const client = new AgentsClient({ baseUrl });
     await client.run("bot", "Hello");
-    const body = captured[0].body as Record<string, unknown>;
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body).not.toHaveProperty("fact_check_mode");
   });
 
@@ -209,8 +216,8 @@ describe("AgentsClient", () => {
     const client = new AgentsClient({ baseUrl });
     const out = await client.a2aInvoke("target", "do the thing", ["caller"]);
     expect(out.depth).toBe(2);
-    expect(captured[0].headers["x-a2a-trace"]).toBe("caller");
-    const body = captured[0].body as Record<string, unknown>;
+    expect(captured[0]!.headers["x-a2a-trace"]).toBe("caller");
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.input).toBe("do the thing");
   });
 
@@ -260,8 +267,8 @@ describe("MemoryClient", () => {
     const client = new MemoryClient({ baseUrl });
     const out = await client.set("support", "k1", "hello");
     expect(out.id).toBe("m1");
-    expect(captured[0].url).toBe(`${baseUrl}/v1/memory/support`);
-    const body = captured[0].body as Record<string, unknown>;
+    expect(captured[0]!.url).toBe(`${baseUrl}/v1/memory/support`);
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.key).toBe("k1");
     expect(body.value).toBe("hello");
     expect(body.tags).toBeUndefined();
@@ -272,7 +279,7 @@ describe("MemoryClient", () => {
     const captured = installFetchStub({ body: { id: "m" } });
     const client = new MemoryClient({ baseUrl });
     await client.set("ns", "k", "v", { tags: ["urgent"], embedding: [0.1, 0.2] });
-    const body = captured[0].body as Record<string, unknown>;
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.tags).toEqual(["urgent"]);
     expect(body.embedding).toEqual([0.1, 0.2]);
   });
@@ -283,7 +290,7 @@ describe("MemoryClient", () => {
     });
     const client = new MemoryClient({ baseUrl });
     await client.list("ns");
-    expect(captured[0].url).toContain("limit=20");
+    expect(captured[0]!.url).toContain("limit=20");
   });
 
   it("search query-only sends query, no tags", async () => {
@@ -292,7 +299,7 @@ describe("MemoryClient", () => {
     });
     const client = new MemoryClient({ baseUrl });
     await client.search("ns", { query: "hello" });
-    const body = captured[0].body as Record<string, unknown>;
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.query).toBe("hello");
     expect(body.tags).toBeUndefined();
   });
@@ -303,7 +310,7 @@ describe("MemoryClient", () => {
     });
     const client = new MemoryClient({ baseUrl });
     await client.search("ns", { query: "q", tags: ["urgent", "vip"], limit: 5 });
-    const body = captured[0].body as Record<string, unknown>;
+    const body = captured[0]!.body as Record<string, unknown>;
     expect(body.tags).toEqual(["urgent", "vip"]);
     expect(body.limit).toBe(5);
   });
@@ -321,7 +328,7 @@ describe("MemoryClient", () => {
       tenant: "tenant-x",
     });
     await client.set("ns", "k", "v");
-    expect(captured[0].headers["authorization"]).toBe("Bearer k");
-    expect(captured[0].headers["x-rapidapi-user"]).toBe("tenant-x");
+    expect(captured[0]!.headers["authorization"]).toBe("Bearer k");
+    expect(captured[0]!.headers["x-rapidapi-user"]).toBe("tenant-x");
   });
 });

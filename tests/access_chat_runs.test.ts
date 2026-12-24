@@ -25,7 +25,7 @@ const QUEUED = { task_id: 't1', agent_id: 'a1', status: 'queued', created_at: 0 
 describe('access of the person asking on chat and runs', () => {
   const mockFetch = vi.fn<typeof fetch>();
   const sent = (i: number): Record<string, unknown> =>
-    JSON.parse(mockFetch.mock.calls[i][1]?.body as string);
+    JSON.parse(mockFetch.mock.calls[i]![1]?.body as string);
 
   beforeEach(() => {
     vi.stubGlobal('fetch', mockFetch);

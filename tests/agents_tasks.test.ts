@@ -125,7 +125,7 @@ describe("AgentsClient.getTask", () => {
 
 describe("AgentsClient.cancelTask", () => {
   it("sends PUT (the server's cancel) and returns the cancelled task", async () => {
-    const seen: { method?: string; url: string }[] = [];
+    const seen: { method?: string | undefined; url: string }[] = [];
     stubFetch((url, init) => {
       seen.push({ method: init?.method, url });
       return new Response(
@@ -150,7 +150,7 @@ describe("AgentsClient.cancelTask", () => {
 
 describe("AgentsClient.deleteTask", () => {
   it("sends DELETE and resolves on 204", async () => {
-    const seen: { method?: string; url: string }[] = [];
+    const seen: { method?: string | undefined; url: string }[] = [];
     stubFetch((url, init) => {
       seen.push({ method: init?.method, url });
       return new Response(null, { status: 204 });
@@ -371,7 +371,7 @@ describe("AgentsClient.waitForTask (long poll)", () => {
 
 describe("AgentsClient.runAndWait", () => {
   it("returns the settled task in one round-trip when the wait pays off", async () => {
-    const calls: { url: string; method?: string }[] = [];
+    const calls: { url: string; method?: string | undefined }[] = [];
     stubFetch((url, init) => {
       calls.push({ url, method: init?.method });
       return new Response(
@@ -389,12 +389,12 @@ describe("AgentsClient.runAndWait", () => {
     const task = await client.runAndWait("bot", "Hello", { verificationMode: "strict" });
     expect(task.result).toBe("42");
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe("http://x/v1/agents/bot/runs?wait=50");
+    expect(calls[0]!.url).toBe("http://x/v1/agents/bot/runs?wait=50");
   });
 
   it("falls back to polling when the run outlives the wait", async () => {
     const methods: (string | undefined)[] = [];
-    stubFetch((url, init) => {
+    stubFetch((_url, init) => {
       methods.push(init?.method);
       if (init?.method === "POST") {
         return new Response(

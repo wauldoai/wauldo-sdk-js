@@ -30,12 +30,12 @@ describe('access groups', () => {
       .mockResolvedValueOnce(json({ document_id: 'd', chunks_count: 1 }))
       .mockResolvedValueOnce(json({ document_id: 'd', chunks_count: 1 }));
     await client.ragUpload('text', undefined, { tags: ['rh'], accessGroups: ['RH', 'direction'] });
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent.metadata).toEqual({ tags: ['rh'], access_groups: ['RH', 'direction'] });
     await client.uploadFile(new TextEncoder().encode('hello'), {
       filename: 'n.txt', accessGroups: ['RH', 'direction'],
     });
-    const form = mockFetch.mock.calls[1][1]?.body as FormData;
+    const form = mockFetch.mock.calls[1]![1]?.body as FormData;
     expect(form.get('access_groups')).toBe('RH,direction');
     expect(form.get('tags')).toBeNull();
     // The fields travel before the file.
@@ -45,7 +45,7 @@ describe('access groups', () => {
   it('test_rag_access_upload_without_groups_sends_no_metadata', async () => {
     mockFetch.mockResolvedValueOnce(json({ document_id: 'd', chunks_count: 1 }));
     await client.ragUpload('text', undefined, { accessGroups: [] });
-    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    const sent = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
     expect(sent).not.toHaveProperty('metadata');
   });
 
@@ -54,16 +54,16 @@ describe('access groups', () => {
       .mockResolvedValueOnce(json({ answer: 'a', sources: [] }))
       .mockResolvedValueOnce(json({ answer: 'a', sources: [] }));
     await client.ragQuery('q', 5, { access: ['rh'] });
-    expect(JSON.parse(mockFetch.mock.calls[0][1]?.body as string).access).toEqual({ groups: ['rh'] });
+    expect(JSON.parse(mockFetch.mock.calls[0]![1]?.body as string).access).toEqual({ groups: ['rh'] });
     // [] is a person in no group, not "every document": it must be sent.
     await client.ragQuery('q', 5, { access: [] });
-    expect(JSON.parse(mockFetch.mock.calls[1][1]?.body as string).access).toEqual({ groups: [] });
+    expect(JSON.parse(mockFetch.mock.calls[1]![1]?.body as string).access).toEqual({ groups: [] });
   });
 
   it('test_rag_access_set_document_access_puts_to_the_escaped_id', async () => {
     mockFetch.mockResolvedValueOnce(json({ document_id: 'a/b', access_groups: ['rh'], trace_id: 't' }));
     const result = await client.setDocumentAccess('a/b', ['RH']);
-    const [url, init] = mockFetch.mock.calls[0];
+    const [url, init] = mockFetch.mock.calls[0]!;
     expect(String(url)).toBe('http://test-server:3000/v1/documents/a%2Fb/access');
     expect(init?.method).toBe('PUT');
     expect(JSON.parse(init?.body as string)).toEqual({ groups: ['RH'] });

@@ -2,7 +2,10 @@
 
 All notable changes to the Wauldo TypeScript SDK.
 
-## [Unreleased]
+## [0.24.0] - 2026-12-24
+
+### Added
+- `UpdateAgentPatch.name` (`client.update(id, { name })`) renames an agent, which keeps its id. A name another agent of the account holds is refused (HTTP 409). An older server ignores it: compare the `name` of the returned agent.
 
 ## [0.23.0] - 2026-12-24
 

@@ -54,7 +54,7 @@ describe("isWorkflowRunTerminal", () => {
 
 describe("WorkflowsClient.create", () => {
   it("POSTs the snake_case body and unwraps `workflow`", async () => {
-    let captured: { method?: string; path?: string; body?: string } = {};
+    let captured: { method?: string | undefined; path?: string; body?: string } = {};
     stubFetch((url, init) => {
       captured.method = init?.method;
       captured.path = new URL(url).pathname;
@@ -81,7 +81,7 @@ describe("WorkflowsClient.create", () => {
 
 describe("WorkflowsClient.update", () => {
   it("PATCHes /v1/workflows/:id with the snake_case body and unwraps `workflow`", async () => {
-    let captured: { method?: string; path?: string; body?: string } = {};
+    let captured: { method?: string | undefined; path?: string; body?: string } = {};
     stubFetch((url, init) => {
       captured.method = init?.method;
       captured.path = new URL(url).pathname;
@@ -119,7 +119,7 @@ describe("WorkflowsClient.list", () => {
     const c = new WorkflowsClient({ baseUrl: "http://x" });
     const r: WorkflowListResponse = await c.list();
     expect(r.workflows).toHaveLength(1);
-    expect(r.workflows[0].id).toBe("wf_1");
+    expect(r.workflows[0]!.id).toBe("wf_1");
   });
 });
 

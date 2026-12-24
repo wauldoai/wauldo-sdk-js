@@ -23,7 +23,7 @@ function stubSequence(plan: Array<() => Response>): { calls: () => number } {
   (globalThis as { fetch: unknown }).fetch = vi.fn().mockImplementation(async () => {
     const make = plan[Math.min(n, plan.length - 1)];
     n += 1;
-    return make();
+    return make!();
   });
   return { calls: () => n };
 }

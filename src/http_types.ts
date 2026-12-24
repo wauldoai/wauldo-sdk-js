@@ -336,6 +336,10 @@ export interface RagQueryResponse {
 export interface GuardClaim {
   text: string;
   claim_type?: string;
+  /**
+   * `verified`, or `weak` once every claim was fully checked (no
+   * `support_check_warning`); never with `conflicting_sources`.
+   */
   supported: boolean;
   confidence: number;
   confidence_label?: string;
@@ -510,7 +514,8 @@ export interface RagUploadOptions extends RequestOptions {
   /**
    * Where the text comes from (a URL or any reference). Answers cite the
    * document's passages under it, in place of the file name. Blank or unset:
-   * not sent.
+   * not sent. At most 2,048 characters, without a control character (400
+   * from the server otherwise).
    */
   sourceUrl?: string;
 }

@@ -129,6 +129,11 @@ export interface CreateAgentInput {
 }
 
 export interface UpdateAgentPatch {
+  /**
+   * Renames the agent, which keeps its id. A name another agent of the
+   * account holds is refused (HTTP 409).
+   */
+  name?: string;
   description?: string;
   wauldoToml?: string;
   preset?: string;
@@ -703,6 +708,7 @@ export class AgentsClient {
 
   async update(agentId: string, patch: UpdateAgentPatch): Promise<DeployedAgent> {
     const body: Record<string, unknown> = {};
+    if (patch.name !== undefined) body.name = patch.name;
     if (patch.description !== undefined) body.description = patch.description;
     if (patch.wauldoToml !== undefined) body.wauldo_toml = patch.wauldoToml;
     if (patch.preset !== undefined) body.preset = patch.preset;
