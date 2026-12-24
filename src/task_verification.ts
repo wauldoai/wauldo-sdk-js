@@ -22,6 +22,13 @@ export interface TaskClaim {
   text: string;
   supported: boolean;
   confidence: number;
+  /**
+   * Why the sources contradict the claim (`negation_conflict`,
+   * `numerical_mismatch` or `contradicted`), or `conflicting_sources` when one of
+   * them states it and another gives another value. Absent on a claim they support
+   * or do not state.
+   */
+  reason?: string;
 }
 
 /** Checks of the final answer itself (`TaskVerification.honesty_signals`). */

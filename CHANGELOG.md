@@ -4,6 +4,36 @@ All notable changes to the Wauldo TypeScript SDK.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-24
+
+### Added
+- `ragUpload(content, filename, { sourceUrl })`: where a text comes from, a URL or any reference. Answers cite the document's passages under it, in place of the file name. Blank: not sent. `uploadFile` does not take it.
+- Types for more of what the server sends, all optional: `RagUploadResponse.indexed_at`, `content_type` and `trace_id` (and `quality`, which a text upload leaves out); `OrchestratorResponse.journal` (the run's record, an open object), `result_reuse_hit`, `semantic_cache_hit`, `model_tier` and `prompt_tokens`; `DeployedAgent.custom_preset_json`, `head_rev` and `active_rev`; `StateTransition.model`, `temperature`, `seed` and `tool_calls` (the tool calls of a state).
+- `RagAuditInfo.sources_conflicts?` (`SourcesConflict[]`): passages that contradict each other on what the answer states, one entry per answer sentence (`statement`, `evidence`, `conflicting_evidence`). Two sentences to read, not a ruling. Absent when none was found.
+- `RagAuditInfo.reading_method?`, `degraded?`, `degradation_reason?`: how `confidence` was read, and whether a configured reader was missing. Absent from older servers and on a greeting; unknown values are kept as strings.
+- `ChatRequest.max_completion_tokens`: OpenAI's newer name for `max_tokens`. The server now applies `max_tokens`, `temperature`, `top_p` and `stop` to every chat answer, and refuses a value out of bounds (400).
+- Types for what the server already sends: `GuardClaim.conflicting_evidence` and `.caveat`, `GuardResponse.support_check_warning`.
+- `RagAuditInfo` types `hierarchical`, `compression_ratio`, `parent_fallback`, `routing` (`RoutingInfo`, `ProviderFallback`), `entity_coverage` (`EntityCoverage`), `fast_path` and `answer_generated`; `RagQueryResponse` types `retrieval_mode` and `trace_id`. All optional.
+- `ChatRequest.access` (`chat`, `chatStream`) and `RunOptions.access` (`run`, `runAndWait`): the groups of the person asking, sent as `{"groups": [...]}`; the answer draws on, and is checked against, only the documents without groups and those allowing one of these. Malformed groups throw `ValidationError` before any request.
+- `ragUpload(content, filename, { accessGroups })` and `uploadFile(path, { accessGroups })`: the groups allowed to read the document (at most 20 of 128 characters, no comma). `setDocumentAccess(documentId, groups)` replaces them later (`[]`: every question reads it) and returns `DocumentAccessResponse`. `ragQuery(query, topK, { access })` reads only the documents without groups and those allowing one of the groups of the person asking (at most 100; `[]`: a person in no group); `RagAuditInfo.documents_matched` counts the documents left. Groups over the limits throw `ValidationError`; `MAX_DOCUMENT_GROUPS`, `MAX_READER_GROUPS` and `MAX_GROUP_CHARS` are exported. `MockHttpClient` has the same checks and a `setDocumentAccess`.
+- `UploadFileResponse.content_type` can read `spreadsheet` (XLSX, XLSM, XLS) or `pptx`: `uploadFile` now indexes those files.
+- `ragUpload(content, filename, { tags })` and `uploadFile(path, { tags })`: the document's tags (at most 20 of 64 characters, no comma; `MAX_TAGS` and `MAX_TAG_CHARS` are exported). `ragQuery(query, topK, { filters })` with `RagQueryFilters` (`{ tags?, indexed_from?, indexed_before? }`, each date an ISO 8601 string or a `Date`) searches only the documents carrying one of the tags, first indexed in the range; `RagAuditInfo.documents_matched` counts the documents selected. An empty or malformed filter, or tags over the limits, throw `ValidationError`; `MockHttpClient.ragUpload` and `ragQuery` check them too.
+- `ragQuery(query, topK, { messages })` on `HttpClient` and `MockHttpClient`: the conversation before a follow-up question, oldest first, as `RagMessage` (`{ role: 'user' | 'assistant', content }`, at most 20 messages of 4,000 characters). The server rewrites the question to stand alone, then searches and answers that rewrite; `RagAuditInfo.standalone_query` shows the rewrite, absent when the question was used as asked. Messages over the limits throw `ValidationError`; `MAX_MESSAGES` and `MAX_MESSAGE_CHARS` are exported.
+- `TaskErrorCode` and `TASK_ERROR_CODES` know `input_refused`: a failed task whose input the model provider's content filter refused. Rephrase it; the request still counts against your quota.
+- `TaskErrorCode` and `TASK_ERROR_CODES` know `sources_unavailable`: a failed task whose documents could not be read, so no answer was given. Retry later; the request does not count against your quota.
+- `TaskClaim.reason?: string`: why the sources contradict a claim of a task or agent run (`negation_conflict`, `numerical_mismatch` or `contradicted`), or disagree on it (`conflicting_sources`: one states it, another gives another value); absent on a claim they support or do not state.
+- `TaskHistoryEntry.cost_known?: boolean`: whether `cost_micro_usd` is the whole cost of the run. `false`, or absent from a server that predates the field: the amount is a minimum, and 0 does not mean the run was free.
+
+### Changed
+- README and package metadata: the RapidAPI option is gone. Create an API key in [Wauldo Studio](https://wauldo.com/studio/keys) and use it on `https://api.wauldo.com`. The quickstart says that agent runs need a paid plan. No code change.
+- A redirect answer throws an `HttpError` instead of being followed, by every client, streams included: the `tenant` header was sent on to the new address, even on another host. Set `baseUrl` to the final address (`https://`, no redirecting proxy path).
+
+### Fixed
+- The docs of `ragQuery(query, topK)` say that the service counts a `topK` above 10 as 10.
+- `ShareResponse.expires_at` is typed `expires_at?: number` (was `number | null`): the server leaves the field out for a share that does not expire, it never sends `null`.
+- The docs of `ragQuery(query, topK, { debug: true })` say what the option returns: the retrieval funnel is in `audit`.
+- `WorkflowsClient.waitForRun` gave up after 90 s by default, while the server lets a workflow run for up to 180 s: a run still going was reported as timed out. The default is now 200 s.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

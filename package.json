@@ -1,6 +1,6 @@
 {
   "name": "wauldo",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "Official TypeScript SDK for Wauldo — Verified AI answers from your documents",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts --clean",
-    "test": "vitest run",
+    "test": "tsc -p tests && vitest run",
     "test:watch": "vitest",
     "lint": "eslint src --ext .ts",
     "typecheck": "tsc --noEmit",
@@ -31,7 +31,6 @@
     "fact-checking",
     "hallucination-detection",
     "openai",
-    "rapidapi",
     "api",
     "typescript",
     "agent",

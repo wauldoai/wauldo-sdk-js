@@ -138,6 +138,7 @@ export class WorkflowsClient {
         method,
         headers: this.headers(),
         signal: controller.signal,
+        redirect: "manual", // never sends the credentials to a redirect target
       };
       if (body !== undefined) init.body = JSON.stringify(body);
       const resp = await fetch(url, init);
@@ -252,15 +253,15 @@ export class WorkflowsClient {
    * Poll {@link getRun} until the run reaches a terminal status.
    *
    * Rejects with an error if the run hasn't terminated within
-   * `timeoutMs`. The server enforces its own 60s wall-clock cap per run,
-   * so a timeout larger than ~75_000 is just slack for polling overhead.
+   * `timeoutMs`. The server ends every run within 180s, so the default
+   * (200_000) outlasts it.
    */
   async waitForRun(
     workflowId: string,
     executionId: string,
     opts: { timeoutMs?: number; pollIntervalMs?: number } = {},
   ): Promise<WorkflowExecution> {
-    const timeoutMs = opts.timeoutMs ?? 90_000;
+    const timeoutMs = opts.timeoutMs ?? 200_000;
     const pollIntervalMs = opts.pollIntervalMs ?? 1_000;
     const deadline = Date.now() + timeoutMs;
     // eslint-disable-next-line no-constant-condition

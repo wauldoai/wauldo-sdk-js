@@ -22,6 +22,7 @@
 import { HttpError, TaskTimeoutError, httpErrorFromResponse } from "./errors.js";
 export { HttpError, RateLimitError } from "./errors.js";
 import { addLegacyTenantHeader } from "./auth.js";
+import { checkAccess } from "./rag_access.js";
 import type { RaceResult, TaskVerification } from "./task_verification.js";
 
 export { supportScore } from "./task_verification.js";
@@ -100,6 +101,15 @@ export interface DeployedAgent {
   model_provider: string;
   model_name: string;
   preset?: string;
+  /**
+   * The inline workflow given when the agent was created, as a JSON string.
+   * Once the agent has revisions, the active one is what runs.
+   */
+  custom_preset_json?: string;
+  /** Highest revision number given so far; 0: the agent has no revision. */
+  head_rev?: number;
+  /** The revision the agent runs; 0 when it has none. */
+  active_rev?: number;
   created_at: number;
   updated_at: number;
 }
@@ -162,6 +172,13 @@ export interface RunOptions {
   maxRetries?: number;
   /** Publish the run at creation: the response carries `share_url`. */
   autoShare?: boolean;
+  /**
+   * The groups of the person the run works for (at most 100). The documents
+   * the run reads, and those its verdict is checked against, are then those
+   * without access groups and those allowing one of these; `[]` is a person
+   * in no group. Left out: every document of the key.
+   */
+  access?: string[];
 }
 
 /**
@@ -318,7 +335,7 @@ export interface ListRevisionsResponse {
  * Result of `shareTask` / `unshareTask`.
  *
  * `expires_at` is epoch milliseconds: a share expires 30 days after it is
- * published (`null` would mean no expiry; no plan has that today). Once
+ * published (absent would mean no expiry; no plan has that today). Once
  * elapsed, the public `GET /v1/runs/<shareId>` returns 404. The shared run
  * stays available for as long as its link is valid: until `expires_at`,
  * `unshareTask`, or the task's deletion.
@@ -326,7 +343,7 @@ export interface ListRevisionsResponse {
 export interface ShareResponse {
   share_id: string;
   url: string;
-  expires_at: number | null;
+  expires_at?: number;
 }
 
 export interface A2aResponse {
@@ -401,6 +418,17 @@ export interface StateTransition {
   completion_tokens: number;
   repair_count: number;
   cache_hit: boolean;
+  /** The model that answered this state; absent when no model was called. */
+  model?: string;
+  /** Temperature and seed the model was called with, when they were set. */
+  temperature?: number;
+  seed?: number;
+  /**
+   * The tool calls of this state, in order: each has `tool`, `args`,
+   * `success`, `duration_ms`, `args_truncated` and, on a failure, `error`.
+   * Absent when the state called no tool.
+   */
+  tool_calls?: Record<string, unknown>[];
 }
 
 export function isTerminalStatus(s: TaskStatus | string): boolean {
@@ -618,6 +646,7 @@ export class AgentsClient {
             method,
             headers: this.headers(headerOverride),
             signal: controller.signal,
+            redirect: "manual", // never sends the credentials to a redirect target
           };
           if (body !== undefined) init.body = JSON.stringify(body);
           resp = await fetch(url, init);
@@ -750,8 +779,8 @@ export class AgentsClient {
    * settles or the delay elapses (clamped to `MAX_WAIT_SECONDS`), and fills
    * `task` with the task as it stands — the verified result in one
    * round-trip when the run is quick. Use `runAndWait` to always get the
-   * final `Task`. `opts.webhookUrl`, `opts.maxRetries` and `opts.autoShare`:
-   * see `RunOptions`.
+   * final `Task`. `opts.webhookUrl`, `opts.maxRetries`, `opts.autoShare` and
+   * `opts.access`: see `RunOptions`.
    */
   async run(
     agentId: string,
@@ -767,6 +796,7 @@ export class AgentsClient {
     if (opts.webhookUrl !== undefined) body.webhook_url = opts.webhookUrl;
     if (opts.maxRetries !== undefined) body.max_retries = opts.maxRetries;
     if (opts.autoShare !== undefined) body.auto_share = opts.autoShare;
+    if (opts.access !== undefined) body.access = checkAccess(opts.access);
     return (await this.request<AgentRunResponse>(
       "POST",
       `/v1/agents/${agentId}/runs${waitQuery(opts.waitSeconds)}`,
@@ -784,7 +814,7 @@ export class AgentsClient {
    * runs, not every run), which rejects with a `TaskTimeoutError` if the task
    * has not settled; the run goes on on the server, and
    * `waitForTask(err.taskId)` keeps waiting. `webhookUrl`,
-   * `maxRetries` and `autoShare` are passed to `run`.
+   * `maxRetries`, `autoShare` and `access` are passed to `run`.
    */
   async runAndWait(
     agentId: string,
@@ -1071,6 +1101,7 @@ export class AgentsClient {
           method: "GET",
           headers: this.headers({ Accept: "text/event-stream" }),
           signal: controller.signal,
+          redirect: "manual", // never sends the credentials to a redirect target
         });
       } catch (err) {
         if (!idled) throw err;

@@ -8,7 +8,7 @@ async function main() {
   const models = await client.listModels();
   console.log(`Available models: ${models.data.map((m) => m.id).join(', ')}`);
 
-  const model = models.data[0]?.id ?? 'qwen2.5:7b';
+  const model = models.data[0]?.id ?? 'gemma4:12b';
   console.log(`\nChatting with ${model}...`);
 
   const reply = await client.chatSimple(model, 'Explain Rust ownership in 2 sentences.');

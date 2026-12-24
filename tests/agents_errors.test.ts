@@ -72,6 +72,16 @@ describe("taskErrorInfo", () => {
     });
   });
 
+  it("knows input_refused", () => {
+    expect(TASK_ERROR_CODES.has("input_refused")).toBe(true);
+    expect(taskErrorInfo({ error: "input_refused: Rephrase it." })?.code).toBe("input_refused");
+  });
+
+  it("knows sources_unavailable", () => {
+    expect(TASK_ERROR_CODES.has("sources_unavailable")).toBe(true);
+    expect(taskErrorInfo({ error: "sources_unavailable: Retry later." })?.code).toBe("sources_unavailable");
+  });
+
   it("keeps an unknown code and the colons of the message", () => {
     const info = taskErrorInfo({ error: "quota_exceeded: Limit: 10 runs" });
     expect(info).toEqual({ code: "quota_exceeded", message: "Limit: 10 runs" });

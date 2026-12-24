@@ -7,7 +7,7 @@ async function main() {
   console.log('Streaming response...\n');
 
   const stream = client.chatStream({
-    model: 'qwen2.5:7b',
+    model: 'gemma4:12b',
     messages: [{ role: 'user', content: 'Write a haiku about async Rust.' }],
   });
 

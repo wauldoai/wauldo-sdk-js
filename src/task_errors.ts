@@ -13,18 +13,26 @@
  * - `invalid_preset`: the agent names a workflow preset that does not exist. Fix the agent.
  * - `invalid_agent_config`: the agent's inline workflow could not be loaded. Fix the agent.
  * - `input_too_large`: the request is too large for the model. Shorten the prompt or use fewer or smaller documents.
+ * - `input_refused`: the model provider's content filter refused the request. Rephrase it: the same request is
+ *   refused again. The request still counts against your quota.
  * - `rate_limited`: the model service is saturated. Retry in a few minutes.
  * - `timeout`: the run did not finish within its time limit. Retry, or simplify the request.
  * - `model_unavailable`: the model service is temporarily unavailable. Retry later.
- * - `run_failed`: the run failed for another reason. Retry later.
+ * - `sources_unavailable`: your documents could not be read, so no answer was given. Retry later: the request
+ *   does not count against your quota.
+ * - `run_failed`: the run failed for another reason. Retry in a few minutes; if it keeps
+ *   failing, contact support with the run's id: the task id, the workflow execution id, or the
+ *   X-Trace-Id of the request that ran it.
  */
 export type TaskErrorCode =
   | "invalid_preset"
   | "invalid_agent_config"
   | "input_too_large"
+  | "input_refused"
   | "rate_limited"
   | "timeout"
   | "model_unavailable"
+  | "sources_unavailable"
   | "run_failed";
 
 /** Every `TaskErrorCode` this SDK version knows. */
@@ -32,9 +40,11 @@ export const TASK_ERROR_CODES: ReadonlySet<string> = new Set<TaskErrorCode>([
   "invalid_preset",
   "invalid_agent_config",
   "input_too_large",
+  "input_refused",
   "rate_limited",
   "timeout",
   "model_unavailable",
+  "sources_unavailable",
   "run_failed",
 ]);
 

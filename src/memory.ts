@@ -95,6 +95,7 @@ export class MemoryClient {
         method,
         headers: this.headers(),
         signal: controller.signal,
+        redirect: "manual", // never sends the credentials to a redirect target
       };
       if (body !== undefined) init.body = JSON.stringify(body);
       const resp = await fetch(url, init);

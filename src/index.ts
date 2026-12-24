@@ -13,6 +13,9 @@ export { AgentClient } from './client.js';
 
 // HTTP Client
 export { HttpClient, MAX_DOCUMENT_IDS, MAX_UPLOAD_FILE_BYTES } from './http_client.js';
+export { MAX_MESSAGE_CHARS, MAX_MESSAGES } from './rag_messages.js';
+export { MAX_TAG_CHARS, MAX_TAGS } from './rag_filters.js';
+export { MAX_DOCUMENT_GROUPS, MAX_GROUP_CHARS, MAX_READER_GROUPS } from './rag_access.js';
 
 // Conversation helper
 export { Conversation } from './conversation.js';
@@ -74,6 +77,13 @@ export type {
   RagUploadResponse,
   RagSource,
   RagAuditInfo,
+  SourcesConflict,
+  RoutingInfo,
+  ProviderFallback,
+  EntityCoverage,
+  RagMessage,
+  RagQueryFilters,
+  DocumentAccessResponse,
   RagQueryResponse,
   OrchestratorResponse,
   GuardClaim,

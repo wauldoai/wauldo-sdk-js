@@ -10,6 +10,9 @@ describe('MockHttpClient', () => {
     const mock = new MockHttpClient();
     await expect(mock.ragQuery('q', 5, { documentIds: [] })).rejects.toThrow('documentIds');
     await expect(mock.ragQuery('q', 5, { documentIds: ['t::a'] })).resolves.toBeDefined();
+    await expect(
+      mock.ragQuery('q', 5, { messages: [{ role: 'bot', content: 'hi' }] as never }),
+    ).rejects.toThrow('messages');
   });
 
   it('has conversation() method', () => {

@@ -50,6 +50,7 @@ export async function fetchWithRetry<T>(
         // A form sets its own multipart Content-Type, boundary included.
         headers: isForm ? withoutContentType(config.headers) : config.headers,
         signal: AbortSignal.timeout(effectiveTimeout),
+        redirect: 'manual', // never sends the credentials to a redirect target
       };
       if (body !== undefined && method !== 'GET' && method !== 'HEAD') {
         options.body = isForm ? body : JSON.stringify(body);

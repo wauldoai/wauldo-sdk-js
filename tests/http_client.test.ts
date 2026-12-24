@@ -6,7 +6,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HistoryClient } from '../src/history.js';
 import { HttpClient, MAX_UPLOAD_FILE_BYTES } from '../src/http_client.js';
+import { MockHttpClient } from '../src/mock_client.js';
+import { checkFilters, checkTags } from '../src/rag_filters.js';
 import { RateLimitError } from '../src/errors.js';
 import type {
   ChatMessage,
@@ -17,6 +20,8 @@ import type {
   UsageResponse,
   OrgUsageResponse,
   OrchestratorResponse,
+  RagMessage,
+  RagQueryFilters,
   RagQueryResponse,
   RagUploadResponse,
   UploadFileResponse,
@@ -534,6 +539,137 @@ describe('HttpClient mock tests', () => {
     const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
     expect(sent.document_ids).toEqual(['t::a']);
     expect(result.audit?.document_ids).toEqual(['t::a']);
+    expect(result.audit?.degraded).toBeUndefined();
+  });
+
+  it('ragQuery() reads a degraded reading, even with an unknown reason', async () => {
+    const queryResp: RagQueryResponse = {
+      answer: 'a',
+      sources: [],
+      audit: {
+        confidence: 0.4, retrieval_path: 'hybrid', sources_evaluated: 1, sources_used: 1,
+        best_score: 0.4, grounded: true, confidence_label: 'low', model: 'm', latency_ms: 5,
+        reading_method: 'passage_score', degraded: true,
+        degradation_reason: 'a_reason_from_a_newer_server',
+        sources_conflicts: [{ statement: 's', evidence: 'e', conflicting_evidence: 'c' }],
+      },
+    };
+    mockFetch.mockResolvedValueOnce(mockJsonResponse(queryResp));
+
+    const result = await client.ragQuery('q');
+    expect(result.audit?.reading_method).toBe('passage_score');
+    expect(result.audit?.degraded).toBe(true);
+    expect(result.audit?.degradation_reason).toBe('a_reason_from_a_newer_server');
+    expect(result.audit?.sources_conflicts?.[0]?.conflicting_evidence).toBe('c');
+  });
+
+  it('ragQuery() sends messages and reads the rewrite', async () => {
+    const queryResp: RagQueryResponse = {
+      answer: 'a',
+      sources: [],
+      audit: {
+        confidence: 0.9, retrieval_path: 'hybrid', sources_evaluated: 1, sources_used: 1,
+        best_score: 0.9, grounded: true, confidence_label: 'high', model: 'm', latency_ms: 5,
+        standalone_query: 'How much is the Pro plan?',
+      },
+    };
+    mockFetch.mockResolvedValueOnce(mockJsonResponse(queryResp));
+    const messages: RagMessage[] = [
+      { role: 'user', content: 'How much is Starter?' },
+      { role: 'assistant', content: '9 euros.' },
+    ];
+
+    const result = await client.ragQuery('And Pro?', 5, { messages });
+    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    expect(sent.messages).toEqual(messages);
+    expect(result.audit?.standalone_query).toBe('How much is the Pro plan?');
+  });
+
+  it('ragQuery() refuses bad messages before sending', async () => {
+    const bad: unknown[] = [
+      'hi',
+      {},
+      [{ role: 'system', content: 'hi' }],
+      [{ role: 'user' }],
+      [{ role: 'user', content: 'x'.repeat(4_001) }],
+      Array.from({ length: 21 }, () => ({ role: 'user', content: 'hi' })),
+    ];
+    for (const messages of bad) {
+      await expect(client.ragQuery('q', 5, { messages: messages as RagMessage[] }))
+        .rejects.toThrow('messages');
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('ragQuery() sends filters and reads the match count', async () => {
+    mockFetch.mockResolvedValueOnce(mockJsonResponse({
+      answer: 'a', sources: [],
+      audit: {
+        confidence: 0.9, retrieval_path: 'hybrid', sources_evaluated: 1, sources_used: 1,
+        best_score: 0.9, grounded: true, confidence_label: 'high', model: 'm', latency_ms: 5,
+        documents_matched: 2,
+      },
+    }));
+    const result = await client.ragQuery('q', 5, {
+      filters: { tags: ['RH'], indexed_from: '2026-12-01', indexed_before: new Date('2026-12-20T09:00:00Z') },
+    });
+    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    expect(sent.filters).toEqual({
+      tags: ['RH'], indexed_from: '2026-12-01', indexed_before: '2026-12-20T09:00:00.000Z',
+    });
+    expect(result.audit?.documents_matched).toBe(2);
+  });
+
+  it('ragQuery() refuses bad filters before sending', async () => {
+    const bad: unknown[] = [
+      ['rh'], {}, { tag: ['rh'] }, { tags: [] }, { tags: ['a,b'] }, { indexed_from: 3 },
+    ];
+    for (const filters of bad) {
+      await expect(client.ragQuery('q', 5, { filters: filters as RagQueryFilters }))
+        .rejects.toThrow('filters');
+      await expect(new MockHttpClient().ragQuery('q', 5, { filters: filters as RagQueryFilters }))
+        .rejects.toThrow('filters');
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('ragUpload() and uploadFile() send tags', async () => {
+    mockFetch
+      .mockResolvedValueOnce(mockJsonResponse({ document_id: 'd', chunks_count: 1 }))
+      .mockResolvedValueOnce(mockJsonResponse({ document_id: 'd', chunks_count: 1 }));
+    await client.ragUpload('text', undefined, { tags: ['rh', 'contrat'] });
+    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    expect(sent.metadata).toEqual({ tags: ['rh', 'contrat'] });
+    await client.uploadFile(new TextEncoder().encode('hello'), { filename: 'n.txt', tags: ['rh', 'contrat'] });
+    const form = mockFetch.mock.calls.at(-1)?.[1]?.body as FormData;
+    expect(form.get('tags')).toBe('rh,contrat');
+    await expect(client.ragUpload('text', undefined, { tags: ['a,b'] })).rejects.toThrow('comma');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('ragUpload() sends sourceUrl, and leaves a blank one out', async () => {
+    const reply = () => mockJsonResponse({ document_id: 'd', chunks_count: 1 });
+    mockFetch.mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply());
+    await client.ragUpload('text', undefined, { sourceUrl: 'https://example.com/refunds' });
+    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    expect(sent.metadata).toEqual({ source_url: 'https://example.com/refunds' });
+    await client.ragUpload('text', undefined, { sourceUrl: '  ' });
+    expect(JSON.parse(mockFetch.mock.calls[1][1]?.body as string)).not.toHaveProperty('metadata');
+  });
+
+  it('checkTags() counts a tag as the server does, after NFC', () => {
+    // 40 accented letters, decomposed: 80 code points, 40 once composed.
+    const decomposed = 'e\u0301'.repeat(40);
+    expect(checkTags([decomposed])).toEqual([decomposed]);
+    expect(() => checkTags(['é'.repeat(65)])).toThrow('characters');
+    expect(checkFilters({ tags: null, indexed_from: '2026-12-01' })).toEqual({ indexed_from: '2026-12-01' });
+  });
+
+  it('ragQuery() leaves an empty conversation out', async () => {
+    mockFetch.mockResolvedValueOnce(mockJsonResponse({ answer: 'a', sources: [] }));
+    await client.ragQuery('q', 5, { messages: [] });
+    const sent = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+    expect(sent).not.toHaveProperty('messages');
   });
 
   it('ragQuery() refuses bad documentIds before sending', async () => {
@@ -740,5 +876,22 @@ describe('Retry-After', () => {
       .mockResolvedValueOnce(mockJsonResponse({ object: 'list', data: [] }));
     await client.listModels();
     expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('HistoryClient', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('says whether the cost of a run is known', async () => {
+    const items = [{ task_id: 't', cost_micro_usd: 0, cost_known: false }];
+    const page = { items, next_cursor: null, enabled: true };
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(mockJsonResponse(page)));
+
+    const { items: [item] } = await new HistoryClient({ baseUrl: 'http://test-server:3000' }).list();
+
+    const known: boolean | undefined = item?.cost_known;
+    expect([item?.cost_micro_usd, known]).toEqual([0, false]);
   });
 });

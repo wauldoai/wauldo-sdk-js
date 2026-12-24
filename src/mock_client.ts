@@ -4,9 +4,15 @@
 
 import { Conversation } from './conversation.js';
 import { checkDocumentIds } from './http_client.js';
+import { checkAccess, checkAccessGroups } from './rag_access.js';
+import { checkFilters, checkTags } from './rag_filters.js';
+import { checkMessages } from './rag_messages.js';
 import type {
+  RagMessage,
+  RagQueryFilters,
   ChatRequest,
   ChatResponse,
+  DocumentAccessResponse,
   EmbeddingResponse,
   FactCheckOptions,
   GuardMode,
@@ -19,6 +25,7 @@ import type {
   RagQueryResponse,
   RagUploadResponse,
   RelevanceResult,
+  RagUploadOptions,
   RequestOptions,
   SourceChunk,
   VerifyCitationResponse,
@@ -159,18 +166,37 @@ export class MockHttpClient {
     };
   }
 
-  async ragUpload(content: string, filename?: string, _options?: RequestOptions): Promise<RagUploadResponse> {
+  async ragUpload(
+    content: string, filename?: string, options?: RagUploadOptions,
+  ): Promise<RagUploadResponse> {
+    if (options?.tags != null) checkTags(options.tags);
+    if (options?.accessGroups != null) checkAccessGroups(options.accessGroups);
     this.record('ragUpload', content, filename);
     return { document_id: 'mock-doc-1', chunks_count: 1 };
   }
 
   async ragQuery(
     query: string, topK = 5,
-    options?: { debug?: boolean; qualityMode?: string; documentIds?: string[] },
+    options?: {
+      debug?: boolean; qualityMode?: string; documentIds?: string[]; messages?: RagMessage[];
+      filters?: RagQueryFilters; access?: string[];
+    },
   ): Promise<RagQueryResponse> {
+    if (options?.filters !== undefined) checkFilters(options.filters);
+    if (options?.access !== undefined) checkAccess(options.access);
     if (options?.documentIds !== undefined) checkDocumentIds(options.documentIds);
+    if (options?.messages !== undefined) checkMessages(options.messages);
     this.record('ragQuery', query, topK, options);
     return { answer: `Mock answer for: ${query}`, sources: [] };
+  }
+
+  async setDocumentAccess(
+    documentId: string, groups: string[], _options?: RequestOptions,
+  ): Promise<DocumentAccessResponse> {
+    const checked = checkAccessGroups(groups);
+    this.record('setDocumentAccess', documentId, checked);
+    const folded = checked.map((g) => g.normalize('NFC').split(/\s+/).filter(Boolean).join(' ').toLowerCase());
+    return { document_id: documentId, access_groups: [...new Set(folded)].sort() };
   }
 
   async orchestrate(prompt: string): Promise<OrchestratorResponse> {

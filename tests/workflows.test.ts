@@ -219,6 +219,27 @@ describe("WorkflowsClient.waitForRun", () => {
     expect(n).toBe(3);
   });
 
+  it("outlasts the server's 180s limit by default", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      stubFetch(() => {
+        const status = Date.now() - start < 181_000 ? "running" : "timed_out";
+        return new Response(JSON.stringify({ execution: { id: "wfr_1", status } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      });
+      const settled = new WorkflowsClient({ baseUrl: "http://x" })
+        .waitForRun("wf_1", "wfr_1")
+        .then((run) => run.status, (err: Error) => err.message);
+      await vi.advanceTimersByTimeAsync(210_000);
+      expect(await settled).toBe("timed_out");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("throws on timeout", async () => {
     stubFetch(() =>
       new Response(

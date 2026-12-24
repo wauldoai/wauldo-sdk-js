@@ -15,9 +15,18 @@ export interface ChatRequest {
   messages: ChatMessage[];
   temperature?: number;
   max_tokens?: number;
+  /** OpenAI's newer name for `max_tokens`: send one or the other. */
+  max_completion_tokens?: number;
   stream?: boolean;
   top_p?: number;
   stop?: string[];
+  /**
+   * The groups of the person asking (at most 100), as `access` of `ragQuery`:
+   * the documents the answer draws on are those without access groups and
+   * those allowing one of these. `[]` is a person in no group. Left out:
+   * every document of the key. Sent as `{"groups": [...]}`.
+   */
+  access?: string[];
 }
 
 export interface ChatUsage {
@@ -121,9 +130,15 @@ export interface EmbeddingResponse {
 
 // ── RAG ─────────────────────────────────────────────────────────────────
 
+/** Response of `ragUpload`. An older server sends the first two fields only. */
 export interface RagUploadResponse {
   document_id: string;
   chunks_count: number;
+  indexed_at?: string;
+  content_type?: string;
+  trace_id?: string;
+  /** Never set for a text upload: nothing was extracted from a file. */
+  quality?: DocumentQuality;
 }
 
 /**
@@ -163,7 +178,7 @@ export interface UploadFileResponse {
   document_id: string;
   chunks_count: number;
   indexed_at?: string;
-  /** `text`, `image`, `pdf` or `docx`. */
+  /** `text`, `image`, `pdf`, `docx`, `spreadsheet` or `pptx`. */
   content_type?: string;
   trace_id?: string;
   quality?: DocumentQuality;
@@ -175,6 +190,32 @@ export interface RagSource {
   score: number;
   chunk_id?: string;
   metadata?: Record<string, unknown>;
+}
+
+/** The answer was written by another provider than the one routed to. */
+export interface ProviderFallback {
+  from: string;
+  to: string;
+  /** `from` was not called at all. */
+  circuit_open: boolean;
+}
+
+/** How the answer was routed. */
+export interface RoutingInfo {
+  strategy: string;
+  grounding_risk: number;
+  llm_calls: number;
+  /** Retried with a stronger model. */
+  fallback_used: boolean;
+  provider_fallback?: ProviderFallback;
+}
+
+/** Entities a comparison question asked about, and those covered. */
+export interface EntityCoverage {
+  expected: number;
+  covered: number;
+  recovered: number;
+  missing: string[];
 }
 
 /** Audit trail for RAG responses — verification and accountability */
@@ -198,6 +239,82 @@ export interface RagAuditInfo {
    * every document was, or when the server predates the filter.
    */
   document_ids?: string[];
+  /**
+   * The question as searched and answered, when `messages` made it a
+   * follow-up and the server rewrote it to stand alone.
+   */
+  standalone_query?: string;
+  /**
+   * How many documents `filters` or `access` left the question; `0`: none matched and
+   * nothing was searched. Absent without filters or access.
+   */
+  documents_matched?: number;
+  /** Parent passages were added. */
+  hierarchical?: boolean;
+  /** Tokens after / before. */
+  compression_ratio?: number;
+  parent_fallback?: boolean;
+  routing?: RoutingInfo;
+  entity_coverage?: EntityCoverage;
+  /** Always `false` on current servers. */
+  fast_path?: boolean;
+  /** `false`: no model wrote `answer` (e.g. the not-enough-evidence message). */
+  answer_generated?: boolean;
+  /**
+   * How `confidence` was read: `cross_encoder_judge`, `cross_encoder`,
+   * `passage_score` or `no_passage` (other values may come). Absent on a
+   * greeting, where nothing is read, and on servers that predate it.
+   */
+  reading_method?: string;
+  /** True when a configured reader did not answer and a weaker one read `confidence`. */
+  degraded?: boolean;
+  /**
+   * Why, when `degraded`: `cross_encoder_unavailable`, `cross_encoder_timeout`,
+   * `cross_encoder_error`, `judge_timeout`, `judge_error`, `judge_unavailable` or `reading_error` (other values may come).
+   */
+  degradation_reason?: string;
+  /**
+   * Passages that contradict each other on what the answer states, one entry
+   * per answer sentence: another figure for the same thing, or a yes against
+   * a no when the answer only says that two passages differ. Two sentences
+   * to read, not a ruling: the two values may hold for two periods, two
+   * dates or two sections. Only a sentence that repeats a passage nearly
+   * word for word, or that gives both values, is compared. Absent: none was
+   * found, not that the passages agree.
+   */
+  sources_conflicts?: SourcesConflict[];
+}
+
+/** Two passages that contradict each other on what the answer states. */
+export interface SourcesConflict {
+  statement: string;
+  evidence: string;
+  conflicting_evidence: string;
+}
+
+/** Response of `setDocumentAccess` (PUT /v1/documents/:id/access). */
+export interface DocumentAccessResponse {
+  document_id: string;
+  /** The groups now allowed to read it, sorted and normalised; empty: every question. */
+  access_groups: string[];
+  trace_id?: string;
+}
+
+/**
+ * The documents a `ragQuery` is asked of, by what they carry: at least one of
+ * `tags`, first indexed in `[indexed_from, indexed_before)` (a `Date` or an
+ * ISO 8601 string, `2026-12-01` meaning midnight UTC).
+ */
+export interface RagQueryFilters {
+  tags?: string[];
+  indexed_from?: string | Date;
+  indexed_before?: string | Date;
+}
+
+/** One earlier message of the conversation a `ragQuery` follows. */
+export interface RagMessage {
+  role: 'user' | 'assistant';
+  content: string;
 }
 
 export interface RagQueryResponse {
@@ -205,6 +322,9 @@ export interface RagQueryResponse {
   sources: RagSource[];
   /** Full audit trail — always present on v1.6.5+ servers */
   audit?: RagAuditInfo;
+  /** text | vision | fusion | fallback */
+  retrieval_mode?: string;
+  trace_id?: string;
   // Legacy flat fields (servers < v1.6.5)
   confidence?: number;
   grounded?: boolean;
@@ -223,6 +343,10 @@ export interface GuardClaim {
   action: string;
   reason?: string | null;
   evidence?: string | null;
+  /** Another source statement giving a different value (`reason: 'conflicting_sources'`). */
+  conflicting_evidence?: string | null;
+  /** A condition the source puts on a verified claim: show it alongside. */
+  caveat?: string | null;
 }
 
 /**
@@ -258,6 +382,11 @@ export interface GuardResponse {
   relevance?: RelevanceResult;
   /** Why relevance could not be computed. Never set when `relevance` is present. */
   relevance_warning?: string;
+  /**
+   * Why the check that the source states each accepted claim did not cover
+   * every claim; absent when it ran in full.
+   */
+  support_check_warning?: string;
   processing_time_ms?: number;
 }
 
@@ -303,8 +432,22 @@ export interface VerifyCitationResponse {
 
 // ── Orchestrator ────────────────────────────────────────────────────────
 
+/**
+ * Response of `orchestrate`. Everything but `final_output` is absent from an
+ * older server, and from `orchestrateParallel`, which reads the output alone
+ * from its stream.
+ */
 export interface OrchestratorResponse {
   final_output: string;
+  /** The run's record, an open object: its steps in order (`state_transitions`) and how it ended. */
+  journal?: Record<string, unknown>;
+  /** The answer was already stored for this exact prompt. */
+  result_reuse_hit?: boolean;
+  /** The answer was already stored for a prompt close to this one. */
+  semantic_cache_hit?: boolean;
+  /** The tier of model the run used, as the server labels it. */
+  model_tier?: string;
+  prompt_tokens?: number;
 }
 
 // ── Chat Client Interface ───────────────────────────────────────────────
@@ -322,7 +465,7 @@ export type LogLevel = 'debug' | 'warn' | 'error';
 export interface HttpClientConfig {
   baseUrl?: string;
   apiKey?: string;
-  /** Extra headers added to every request (e.g. X-RapidAPI-Key) */
+  /** Extra headers added to every request (e.g. `X-Custom-Header`) */
   headers?: Record<string, string>;
   timeoutMs?: number;
   maxRetries?: number;
@@ -353,10 +496,30 @@ export type PiiPolicy = 'redact' | 'keep';
 export interface RagUploadOptions extends RequestOptions {
   /** Default: the server's, `redact`. Use `keep` for contact details your answers must quote. */
   piiPolicy?: PiiPolicy;
+  /**
+   * Tags to find the document by (`filters.tags` of `ragQuery`): at most 20,
+   * of 64 characters, without a comma. Compared in lower case with spaces
+   * collapsed; stored as given, so keep personal data out.
+   */
+  tags?: string[];
+  /**
+   * Groups allowed to read the document (`access` of `ragQuery`): at most 20,
+   * of 128 characters, without a comma. Unset: every question reads it.
+   */
+  accessGroups?: string[];
+  /**
+   * Where the text comes from (a URL or any reference). Answers cite the
+   * document's passages under it, in place of the file name. Blank or unset:
+   * not sent.
+   */
+  sourceUrl?: string;
 }
 
-/** Options for `uploadFile` — transport options, title and PII policy */
-export interface UploadFileOptions extends RagUploadOptions {
+/**
+ * Options for `uploadFile` — transport options, title and PII policy. No
+ * `sourceUrl`: a file is named after its `title` or its file name.
+ */
+export interface UploadFileOptions extends Omit<RagUploadOptions, 'sourceUrl'> {
   /** Document title stored with its passages. */
   title?: string;
   /**

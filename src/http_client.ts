@@ -12,6 +12,7 @@ import { ServerError, ValidationError, httpErrorFromResponse } from './errors.js
 import type {
   ChatRequest,
   ChatResponse,
+  DocumentAccessResponse,
   EmbeddingResponse,
   FactCheckOptions,
   GuardMode,
@@ -19,6 +20,8 @@ import type {
   HttpClientConfig,
   ModelList,
   OrchestratorResponse,
+  RagMessage,
+  RagQueryFilters,
   RagQueryResponse,
   RagUploadOptions,
   RagUploadResponse,
@@ -30,6 +33,9 @@ import type {
   OrgUsageResponse,
   VerifyCitationResponse,
 } from './http_types.js';
+import { checkAccess, checkAccessGroups, withReaderAccess } from './rag_access.js';
+import { checkFilters, checkTags } from './rag_filters.js';
+import { checkMessages } from './rag_messages.js';
 import { fetchWithRetry, type RetryConfig } from './retry_fetch.js';
 import { parseSSEStream, readFinalTransition } from './sse_parser.js';
 
@@ -207,7 +213,7 @@ export class HttpClient {
    * @example
    * ```typescript
    * const resp = await client.chat({
-   *   model: 'qwen2.5:7b',
+   *   model: 'gemma4:12b',
    *   messages: [{ role: 'user', content: 'Hello' }],
    * });
    * console.log(resp.choices[0]?.message?.content);
@@ -218,7 +224,7 @@ export class HttpClient {
       this.retryConfig,
       'POST',
       '/v1/chat/completions',
-      { ...request, stream: false },
+      { ...withReaderAccess(request), stream: false },
       options?.timeoutMs,
     );
     return validateResponse<ChatResponse>(data, 'ChatResponse');
@@ -237,6 +243,8 @@ export class HttpClient {
   async *chatStream(request: ChatRequest, options?: RequestOptions): AsyncGenerator<string> {
     const cfg = this.retryConfig;
     const effectiveTimeout = options?.timeoutMs ?? cfg.timeoutMs;
+    // Checked before the request is counted as sent.
+    const body = JSON.stringify({ ...withReaderAccess(request), stream: true });
     cfg.onRequest?.('POST', '/v1/chat/completions');
     const start = Date.now();
     let resp: Response;
@@ -244,8 +252,9 @@ export class HttpClient {
       resp = await fetch(`${cfg.baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: { ...cfg.headers },
-        body: JSON.stringify({ ...request, stream: true }),
+        body,
         signal: AbortSignal.timeout(effectiveTimeout),
+        redirect: 'manual', // never sends the credentials to a redirect target
       });
     } catch (err) {
       if (err instanceof Error) cfg.onError?.(err);
@@ -283,7 +292,10 @@ export class HttpClient {
    *   refused with `ValidationError` before sending.
    * @param filename - Optional filename for the document
    * @param options - Optional per-request overrides (e.g. timeoutMs) and
-   *   `piiPolicy` (`redact` — the server default — or `keep`)
+   *   `piiPolicy` (`redact` — the server default — or `keep`), `tags` (to
+   *   find the document by with `filters.tags` of `ragQuery`),
+   *   `accessGroups` (the groups allowed to read it, see `access` of `ragQuery`)
+   *   and `sourceUrl` (where the text comes from: its passages are cited under it)
    * @returns Upload confirmation with document_id and chunks_count
    */
   async ragUpload(
@@ -293,6 +305,13 @@ export class HttpClient {
     if (filename) body['filename'] = filename;
     const piiPolicy = checkPiiPolicy(options?.piiPolicy);
     if (piiPolicy !== undefined) body['pii_policy'] = piiPolicy;
+    const metadata: Record<string, unknown> = {};
+    const tags = options?.tags != null ? checkTags(options.tags) : [];
+    if (tags.length) metadata['tags'] = tags;
+    const groups = options?.accessGroups != null ? checkAccessGroups(options.accessGroups) : [];
+    if (groups.length) metadata['access_groups'] = groups;
+    if (options?.sourceUrl?.trim()) metadata['source_url'] = options.sourceUrl;
+    if (Object.keys(metadata).length) body['metadata'] = metadata;
     checkTextUploadSize(body);
     const data = await fetchWithRetry<RagUploadResponse>(
       this.retryConfig, 'POST', '/v1/upload', body, options?.timeoutMs,
@@ -301,25 +320,30 @@ export class HttpClient {
   }
 
   /**
-   * POST /v1/upload-file — Upload a file (PDF, DOCX, image, text) for RAG
+   * POST /v1/upload-file — Upload a file (PDF, DOCX, XLSX/XLS, PPTX, image, text) for RAG
    * indexing; the server extracts its text. 10 MB at most for the whole
    * request (file, name and fields): a larger one is refused before sending.
    *
    * @param file - A path to read (Node), or the file's bytes
    * @param options - `title`, `piiPolicy` (`redact` — the server default — or
-   *   `keep`), `filename` (the server reads the type from its extension) and
-   *   `timeoutMs`
+   *   `keep`), `tags`, `accessGroups` (as for `ragUpload`), `filename` (the
+   *   server reads the type from its extension) and `timeoutMs`
    * @returns document_id, chunks_count, content_type and the extraction quality
    */
   async uploadFile(
     file: string | Blob | Uint8Array | ArrayBuffer, options?: UploadFileOptions,
   ): Promise<UploadFileResponse> {
     const piiPolicy = checkPiiPolicy(options?.piiPolicy);
+    const tags = options?.tags != null ? checkTags(options.tags) : [];
+    const groups = options?.accessGroups != null ? checkAccessGroups(options.accessGroups) : [];
     const { data, name } = await readUploadSource(file, options?.filename);
+    // Text fields first: the access groups travel before the file.
     const form = new FormData();
-    form.append('file', data, name);
     if (options?.title) form.append('title', options.title);
     if (piiPolicy !== undefined) form.append('pii_policy', piiPolicy);
+    if (tags.length) form.append('tags', tags.join(','));
+    if (groups.length) form.append('access_groups', groups.join(','));
+    form.append('file', data, name);
     await checkUploadBodySize(form);
     const resp = await fetchWithRetry<UploadFileResponse>(
       this.retryConfig, 'POST', '/v1/upload-file', form, options?.timeoutMs,
@@ -330,24 +354,80 @@ export class HttpClient {
   /**
    * POST /v1/query — Query RAG knowledge base.
    *
+   * `topK` is an upper limit on the sources an answer uses: a value above 10
+   * counts as 10. Often fewer are used; a question about several subjects, or
+   * a summary of a whole document, can use more.
+   *
    * `documentIds` asks only these documents (the ids `ragUpload` and
    * `uploadFile` return, at most 100); unset, every document is. The answer's
    * `audit.document_ids` echoes them: a server that predates the filter
    * echoes nothing and searched every document.
+   *
+   * `messages` is the conversation before `query`, oldest first (at most 20,
+   * 4,000 characters each), when `query` is a follow-up: the server rewrites
+   * it to stand alone, then searches and answers that rewrite, and
+   * `audit.standalone_query` shows it.
+   *
+   * `filters` asks only the documents that carry one of `tags` (as given at
+   * upload) or were first indexed in `[indexed_from, indexed_before)`; with
+   * `documentIds`, the documents named that also match. The answer's
+   * `audit.documents_matched` says how many were searched.
+   *
+   * `access` is the groups of the person asking (at most 100): the question
+   * reads only the documents without `accessGroups` and those allowing one of
+   * these; `[]` is a person in no group. Unset, every document is read (your
+   * own view, as the key holder).
+   *
+   * `debug` asks the server for debug details. The hosted API ignores it, and
+   * this SDK does not type `debug_info`; the retrieval funnel is in `audit`
+   * (`candidates_found`, `candidates_after_tenant`, `candidates_after_score`).
    */
   async ragQuery(
     query: string,
     topK = 5,
-    options?: { debug?: boolean; qualityMode?: string; documentIds?: string[] },
+    options?: {
+      debug?: boolean; qualityMode?: string; documentIds?: string[]; messages?: RagMessage[];
+      filters?: RagQueryFilters; access?: string[];
+    },
   ): Promise<RagQueryResponse> {
     const body: Record<string, unknown> = { query, top_k: topK };
     if (options?.debug) body.debug = true;
     if (options?.qualityMode) body.quality_mode = options.qualityMode;
     if (options?.documentIds !== undefined) body.document_ids = checkDocumentIds(options.documentIds);
+    if (options?.messages !== undefined) {
+      const messages = checkMessages(options.messages);
+      if (messages.length) body.messages = messages;
+    }
+    if (options?.filters !== undefined) body.filters = checkFilters(options.filters);
+    if (options?.access !== undefined) body.access = checkAccess(options.access);
     const data = await fetchWithRetry<RagQueryResponse>(
       this.retryConfig, 'POST', '/v1/query', body,
     );
     return validateResponse<RagQueryResponse>(data, 'RagQueryResponse');
+  }
+
+  /**
+   * PUT /v1/documents/:id/access — Replace the groups allowed to read a
+   * document (live or in the trash).
+   *
+   * @param documentId - The id an upload returned
+   * @param groups - At most 20 groups, of 128 characters, without a comma;
+   *   `[]` opens the document to every question. Compared in lower case with
+   *   spaces collapsed.
+   * @returns The groups now allowed, sorted and normalised
+   */
+  async setDocumentAccess(
+    documentId: string, groups: string[], options?: RequestOptions,
+  ): Promise<DocumentAccessResponse> {
+    if (typeof documentId !== 'string' || !documentId.trim()) {
+      throw new ValidationError('documentId cannot be empty', 'documentId');
+    }
+    const body = { groups: checkAccessGroups(groups) };
+    const data = await fetchWithRetry<DocumentAccessResponse>(
+      this.retryConfig, 'PUT', `/v1/documents/${encodeURIComponent(documentId)}/access`, body,
+      options?.timeoutMs,
+    );
+    return validateResponse<DocumentAccessResponse>(data, 'DocumentAccessResponse');
   }
 
   // ── Conversation & RAG helpers ────────────────────────────────────────
@@ -390,8 +470,8 @@ export class HttpClient {
    * Guard is a hallucination firewall: checks whether LLM output is supported
    * by source documents, and flags the claims the sources do not support.
    *
-   * @param text - The LLM-generated text to verify
-   * @param sourceContext - The ground-truth source document(s)
+   * @param text - The LLM-generated text to verify (the server rejects more than 64 KB with 400)
+   * @param sourceContext - The ground-truth source document(s) (the server rejects more than 1 MiB with 400)
    * @param mode - "lexical" (default, fastest: accepts a claim on its wording; a meaning check can still reject it), "hybrid" or "semantic" (also accept on meaning)
    * @param options - Optional per-request overrides
    *
@@ -509,6 +589,7 @@ export class HttpClient {
         headers: { ...cfg.headers },
         body: JSON.stringify({ prompt }),
         signal: AbortSignal.timeout(effectiveTimeout),
+        redirect: 'manual', // never sends the credentials to a redirect target
       });
     } catch (err) {
       if (err instanceof Error) cfg.onError?.(err);

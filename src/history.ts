@@ -79,7 +79,13 @@ export interface TaskHistoryEntry {
   support_score: number;
   halluc_rate: number;
   latency_ms: number;
+  /** What the run's model calls cost, in millionths of a dollar. Read it with `cost_known`. */
   cost_micro_usd: number;
+  /**
+   * Whether `cost_micro_usd` is the whole cost. `false`, or absent (a server that predates the
+   * field): the amount is a minimum, and 0 does not mean the run was free.
+   */
+  cost_known?: boolean;
   claims_count: number;
   model?: string | null;
   created_at: number;
@@ -138,6 +144,7 @@ export class HistoryClient {
         method,
         headers: this.headers(),
         signal: controller.signal,
+        redirect: "manual", // never sends the credentials to a redirect target
       });
       if (!resp.ok) {
         const body = await readErrorBody(resp).catch(() => "");
